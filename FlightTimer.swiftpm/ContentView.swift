@@ -9,7 +9,29 @@ struct ContentView: View {
     @State private var mapHeading: Double = 0
     @State private var mapDistance: Double = 10_000_000
     @State private var followPlane = false
-    @State private var satellite = false
+    @State private var mapPitch: Double = 0
+    @State private var mapLook: MapLook = .satellite
+
+    enum MapLook: String, CaseIterable, Identifiable {
+        case satellite = "Satellite"
+        case standard = "Map"
+        case standard3D = "3D map"
+        var id: String { rawValue }
+        var symbol: String {
+            switch self {
+            case .satellite: "globe.americas.fill"
+            case .standard: "map"
+            case .standard3D: "view.3d"
+            }
+        }
+        var style: MapStyle {
+            switch self {
+            case .satellite: .hybrid(elevation: .flat, pointsOfInterest: .excludingAll)
+            case .standard: .standard(elevation: .flat, pointsOfInterest: .excludingAll)
+            case .standard3D: .standard(elevation: .realistic)
+            }
+        }
+    }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -97,20 +119,29 @@ struct ContentView: View {
             if model.isValidRoute {
                 Annotation(model.plane.name, coordinate: model.planeCoordinate, anchor: .center) {
                     let height = altitudeFraction
-                    AircraftView(spec: model.plane.shape, tint: model.plane.tint)
-                        .frame(width: planeIconSize, height: planeIconSize)
-                        // The drawing points north; turn it to the heading, undoing any map rotation.
-                        .rotationEffect(.degrees(model.planeHeading - mapHeading))
-                        // Higher up = a little bigger, with its shadow further away on the ground.
-                        .scaleEffect(0.85 + 0.25 * height)
-                        .shadow(color: .black.opacity(0.45 - 0.15 * height),
-                                radius: 0.5 + 2.5 * height,
-                                x: 1 + 6 * height, y: 1 + 9 * height)
+                    let size = planeIconSize
+                    let yaw = model.planeHeading - mapHeading
+                    ZStack {
+                        // Shadow on the ground: further away and softer the higher it flies.
+                        AircraftView(spec: model.plane.shape, tint: .black)
+                            .frame(width: size, height: size)
+                            .rotationEffect(.degrees(yaw))
+                            .colorMultiply(.black)
+                            .opacity(0.32 - 0.12 * height)
+                            .blur(radius: 1 + 3 * height)
+                            .offset(x: 3 + 16 * height, y: 4 + 22 * height)
+                        // The 3D plane, turned, pitched and banked like the real thing.
+                        Aircraft3DView(plane: model.plane, yawDeg: yaw, pitchDeg: model.planePitch,
+                                       bankDeg: model.planeBank, mapPitchDeg: mapPitch, gearDown: model.gearDown)
+                            .frame(width: size * 1.3, height: size * 1.3)
+                            .scaleEffect(0.9 + 0.2 * height)
+                    }
+                    .allowsHitTesting(false)
                 }
                 .annotationTitles(.hidden)
             }
         }
-        .mapStyle(satellite ? .hybrid(elevation: .realistic) : .standard(elevation: .realistic))
+        .mapStyle(mapLook.style)
         .mapControls {
             MapCompass()
             MapScaleView()
@@ -118,15 +149,20 @@ struct ContentView: View {
         .onMapCameraChange(frequency: .continuous) { context in
             mapHeading = context.camera.heading
             mapDistance = context.camera.distance
+            mapPitch = context.camera.pitch
         }
     }
 
     private var mapButtons: some View {
         VStack(spacing: 0) {
-            Button {
-                satellite.toggle()
+            Menu {
+                Picker("Map", selection: $mapLook) {
+                    ForEach(MapLook.allCases) { look in
+                        Label(look.rawValue, systemImage: look.symbol).tag(look)
+                    }
+                }
             } label: {
-                Image(systemName: satellite ? "map" : "globe.americas.fill")
+                Image(systemName: mapLook.symbol)
                     .frame(width: 44, height: 44)
             }
             Divider().frame(width: 44)
@@ -165,7 +201,7 @@ struct ContentView: View {
         cameraPosition = .camera(MapCamera(centerCoordinate: model.planeCoordinate,
                                            distance: distance,
                                            heading: mapHeading,
-                                           pitch: 0))
+                                           pitch: mapPitch))
     }
 
     private func fitRoute() {
@@ -182,6 +218,7 @@ struct ControlPanel: View {
     var isSidebar = false
 
     @State private var choosing: Choosing?
+    @State private var showSuggestions = false
 
     enum Choosing: String, Identifiable {
         case from = "From", to = "To"
@@ -191,6 +228,14 @@ struct ControlPanel: View {
     var body: some View {
         VStack(spacing: 12) {
             routePickers
+            Button {
+                showSuggestions = true
+            } label: {
+                Label("Suggest a flight for my timer", systemImage: "timer")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
             if isSidebar { currentPlane }
             planePicker
             stats
@@ -203,6 +248,10 @@ struct ControlPanel: View {
         .shadow(color: .black.opacity(isSidebar ? 0.15 : 0), radius: 10)
         .padding(.horizontal, isSidebar ? 14 : 10)
         .padding(.bottom, 4)
+        .sheet(isPresented: $showSuggestions) {
+            TimerSuggestionsSheet(model: model, store: airports)
+                .presentationDetents([.large])
+        }
         .sheet(item: $choosing) { which in
             AirportPickerSheet(title: which == .from ? "Fly from" : "Fly to",
                                store: airports,
@@ -254,9 +303,8 @@ struct ControlPanel: View {
 
     private var currentPlane: some View {
         HStack(spacing: 14) {
-            AircraftView(spec: model.plane.shape, tint: model.plane.tint)
-                .frame(width: 72, height: 72)
-                .rotationEffect(.degrees(45))
+            AircraftPicture(plane: model.plane)
+                .frame(width: 96, height: 96)
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.plane.name).font(.headline)
                 Text(model.plane.kind).font(.subheadline).foregroundStyle(.secondary)
@@ -298,9 +346,8 @@ struct ControlPanel: View {
             withAnimation { model.plane = plane }
         } label: {
             HStack(spacing: 6) {
-                AircraftView(spec: plane.shape, tint: plane.tint)
-                    .frame(width: 34, height: 34)
-                    .rotationEffect(.degrees(90))
+                AircraftPicture(plane: plane)
+                    .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(plane.name)
                         .font(.subheadline.weight(.semibold))

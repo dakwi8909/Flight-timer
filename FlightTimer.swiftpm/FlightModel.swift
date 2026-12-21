@@ -100,6 +100,46 @@ final class FlightModel {
     /// Direction the plane is pointing along its path.
     var planeHeading: Double { path.heading(atKm: pathDistanceKm) }
 
+    /// Nose-up angle in degrees: rotation at the end of the takeoff run, climb attitude,
+    /// level cruise, slight nose-up on the approach and flare.
+    var planePitch: Double {
+        let s = state
+        switch s.phase {
+        case .takeoff: return s.phaseProgress > 0.8 ? (s.phaseProgress - 0.8) / 0.2 * 10 : 0
+        case .climb: return s.phaseProgress < 0.15 ? 12 : 12 - 7 * min(1, (s.phaseProgress - 0.15) / 0.85)
+        case .cruise: return 2
+        case .descent: return s.phaseProgress > 0.9 ? 4 : 0.5
+        case .landing: return s.phaseProgress < 0.15 ? 4 * (1 - s.phaseProgress / 0.15) : 0
+        default: return 0
+        }
+    }
+
+    /// Bank angle in degrees (positive = right wing down), from how fast the path is turning.
+    var planeBank: Double {
+        let s = state
+        guard !s.phase.isOnGround, s.speedKmh > 1 else { return 0 }
+        let v = s.speedKmh / 3.6                           // m/s
+        let ahead = max(0.2, v * 2 / 1000)                 // look ~2 s ahead, km
+        let h0 = path.heading(atKm: pathDistanceKm)
+        let h1 = path.heading(atKm: min(path.lengthKm, pathDistanceKm + ahead))
+        var dh = (h1 - h0).truncatingRemainder(dividingBy: 360)
+        if dh > 180 { dh -= 360 } else if dh < -180 { dh += 360 }
+        let omega = dh * .pi / 180 / (ahead * 1000 / v)    // rad/s
+        let bank = atan(v * omega / 9.81) * 180 / .pi
+        return min(30, max(-30, bank))
+    }
+
+    /// Wheels down on the ground, just after lift-off and on short final.
+    var gearDown: Bool {
+        let s = state
+        switch s.phase {
+        case .climb: return s.phaseProgress < 0.04
+        case .descent: return s.phaseProgress > 0.85
+        case .cruise: return false
+        default: return true
+        }
+    }
+
     // MARK: Controls
 
     func start() {

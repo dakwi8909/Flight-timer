@@ -6,9 +6,15 @@ as a live timer.
 - **Every airport in the world**: search 48,000+ airports, from big international hubs to
   small airstrips, by name, city, country or code, and filter by size. Watch the plane fly the
   real great-circle route on Apple Maps, in standard or satellite view.
-- **Real plane models**: each aircraft is drawn as a top-down 2D model built from its real
-  proportions (wingspan, wing sweep, engines, propellers, tail). It turns to its real heading,
-  casts a shadow on the map, and bigger planes look bigger.
+- **3D planes**: each aircraft is a detailed 3D model (SceneKit) built from its real proportions:
+  shaped fuselage with livery, window rows, doors and windscreen; tapered aerofoil wings with
+  dihedral and winglets; T-tails where the real plane has one; engine pods with intakes and
+  nozzles; spinning propellers; landing gear that retracts after takeoff; flashing navigation
+  lights. On the map it pitches up on takeoff, banks in turns and casts a shadow that moves away
+  as it climbs. It also follows the map's tilt.
+- **Timer suggestions**: pick a time (say 25 or 30 minutes) and the app suggests destinations from
+  your departure airport, with the current plane, whose real gate-to-gate time matches.
+- **Map styles**: satellite (default), flat map, or 3D map.
 - **See how long it takes**: distance (km and mi), total flight time, a live countdown,
   and the clock time you land.
 - **Change the plane** at any time, from a Cessna 172 to an A380 or Concorde. Change it
@@ -52,7 +58,9 @@ Requires iOS/iPadOS 17 or later. No API key is needed — MapKit is built in.
 | `FlightProfile.swift` | Taxi, takeoff, climb, cruise, descent and landing over time |
 | `Geo.swift` | Great-circle distance, position and heading |
 | `Data.swift` | Airport loading and search, and the plane list |
-| `AircraftView.swift` | Top-down 2D drawing of each aircraft |
+| `Aircraft3D.swift` | 3D aircraft models, the live 3D plane on the map, and plane pictures |
+| `TimerSuggestions.swift` | Suggests destinations whose flight time matches a chosen timer |
+| `AircraftView.swift` | Top-down 2D drawing of each aircraft (used for the shadow) |
 | `Resources/airports.tsv` | Every large, medium and small airport with its runways (built by `tools/build_airports.py`) |
 
 Airport data comes from [OurAirports](https://ourairports.com/data/) (public domain). To refresh it,

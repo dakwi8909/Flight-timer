@@ -72,6 +72,9 @@ struct FlightProfile {
         let distanceKm: Double
         let speedKmh: Double
         let altitudeM: Double
+        /// How far through the current phase, 0...1.
+        /// (Declared last so the memberwise initializer takes it after `altitudeM`.)
+        var phaseProgress: Double = 0
     }
 
     let segments: [Segment]
@@ -143,7 +146,8 @@ struct FlightProfile {
                      fraction: min(1, max(0, distance / totalDistanceKm)),
                      distanceKm: distance,
                      speedKmh: speed * 3600,
-                     altitudeM: altitude)
+                     altitudeM: altitude,
+                     phaseProgress: min(1, max(0, τ / seg.duration)))
     }
 
     /// The time at which the plane has covered a given fraction of the route.
