@@ -510,7 +510,6 @@ struct ArrivalSummaryView: View {
     }
 
     var body: some View {
-        let booking = entry.booking
         ZStack {
             Palette.paper.ignoresSafeArea()
 

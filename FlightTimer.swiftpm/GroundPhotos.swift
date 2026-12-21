@@ -96,9 +96,9 @@ final class GroundPhotos {
         // Centred a little ahead, so the picture lasts longer.
         let target = Geo.destination(from: place, bearing: heading, km: layer.side * 0.18 / 1000)
         Task { @MainActor [weak self] in
-            let photo = await Self.fetch(target, side: layer.side, keep: false)
+            let found = await Self.fetch(target, side: layer.side, keep: false)
             guard let self, !self.isStopped else { return }
-            guard let photo else {
+            guard let photo = found else {
                 layer.isLoading = false
                 layer.failures += 1
                 layer.retryAt = clock + (layer.failures < 4 ? 8 : 90)
@@ -129,14 +129,14 @@ final class GroundPhotos {
         for look in views {
             let spot = Geo.destination(from: threshold, bearing: heading, km: look.along / 1000)
             Task { @MainActor [weak self, weak airport] in
-                var photo: GroundPhoto?
+                var found: GroundPhoto?
                 for attempt in 0..<4 {
                     if attempt > 0 { try? await Task.sleep(for: .seconds(8)) }
                     guard let self, !self.isStopped, airport != nil else { return }
-                    photo = await Self.fetch(spot, side: look.side, keep: true)
-                    if photo != nil { break }
+                    found = await Self.fetch(spot, side: look.side, keep: true)
+                    if found != nil { break }
                 }
-                guard let photo, let self, !self.isStopped else { return }
+                guard let photo = found, let self, !self.isStopped else { return }
                 let node = Self.node(for: photo, order: look.order)
                 node.position = SCNVector3(0, 0, Float(-look.along))
                 node.eulerAngles.y = Float(heading * Double.pi / 180)

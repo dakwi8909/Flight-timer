@@ -557,6 +557,23 @@ enum FlightWorld {
         }
     }
 
+    private static var parked: [String: SCNNode] = [:]
+
+    static func parkedModels(big: Bool) -> [Plane] {
+        let names = big ? ["Airbus A320neo", "Boeing 737 MAX 8"] : ["Cessna 172", "Pilatus PC-12"]
+        return names.compactMap { name in Plane.all.first { $0.name == name } }
+    }
+
+    /// One mesh per plane, made once and shared by every airport.
+    static func parkedPlane(_ plane: Plane) -> SCNNode {
+        if let known = parked[plane.name] { return known.clone() }
+        let model = Aircraft3D.node(for: plane)
+        Aircraft3D.setGear(model, plane: plane, amount: 1)
+        let still = model.flattenedClone()
+        parked[plane.name] = still
+        return still.clone()
+    }
+
     private static func addBuildings(to root: SCNNode, spec s: RunwaySpec, apronX: Double) {
         let wall = matte(UIColor(red: 0.80, green: 0.82, blue: 0.84, alpha: 1), roughness: 0.7)
         let roof = matte(UIColor(white: 0.52, alpha: 1))
@@ -581,23 +598,18 @@ enum FlightWorld {
             roofs.box(x: sd * (cx + 50), y: big ? 24 : 11, z: z, width: 74, height: 2.5, length: 84)
         }
         // Other planes at the gates, noses to the terminal, with covered bridges to the big ones.
-        let names = big ? ["Airbus A320neo", "Boeing 737 MAX 8"] : ["Cessna 172", "Pilatus PC-12"]
-        let models = names.compactMap { name in Plane.all.first { $0.name == name } }
-        for (i, plane) in models.enumerated() {
-            let model = Aircraft3D.node(for: plane)
-            Aircraft3D.setGear(model, plane: plane, amount: 1)
-            let still = model.flattenedClone()
+        for (i, plane) in parkedModels(big: big).enumerated() {
             let L = plane.lengthM
             let gate: Double = big ? 75 + Double(i) * 68 : 24 + Double(i) * 20
             for way in [1.0, -1.0] {
-                let copy = way > 0 ? still : still.clone()
+                let copy = parkedPlane(plane)
                 let gap = gate * way
                 copy.scale = SCNVector3(Float(L), Float(L), Float(L))
                 copy.position = SCNVector3(Float(sd * (cx + 14 - L / 2)),
                                            Float(-Aircraft3D.gearContact(for: plane).y * L), Float(cz + gap))
                 copy.eulerAngles.y = Float(-sd * Double.pi / 2)
                 root.addChildNode(copy)
-                if big { walls.box(x: sd * (cx + 12), y: 4, z: cz + gap - 9, width: 24, height: 3, length: 3.4) }
+                if big { walls.box(x: sd * (cx + 17), y: 4, z: cz + gap - 3.6 * sd, width: 14, height: 3, length: 3.4) }
             }
         }
         root.addChildNode(walls.node(wall))

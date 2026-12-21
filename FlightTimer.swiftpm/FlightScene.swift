@@ -159,6 +159,10 @@ final class FlightSceneController: NSObject {
         let link = CADisplayLink(target: self, selector: #selector(frame))
         link.add(to: .main, forMode: .common)
         self.link = link
+        // Made now, while the view is still opening, rather than on the way in to land.
+        for plane in FlightWorld.parkedModels(big: model.destination.size == .large) {
+            _ = FlightWorld.parkedPlane(plane)
+        }
         update(dt: 0)
     }
 
@@ -456,8 +460,18 @@ final class FlightSceneController: NSObject {
                               taxiwayAt: p.arriving ? rollOut : Self.lineUp, turnRadius: r,
                               side: side(arriving: p.arriving))
         let node = FlightWorld.makeAirport(spec, arrival: p.arriving)
-        world.addChildNode(node)
         airport = node
+        if p.arriving && p.height > 300 {
+            // Handed to the graphics chip in the background, so the flight doesn't stutter.
+            view.prepare([node]) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.airport === node else { return }
+                    self.world.addChildNode(node)
+                }
+            }
+        } else {
+            world.addChildNode(node)
+        }
         photos.dress(node, threshold: p.arriving ? path.arrivalThreshold : path.departureThreshold,
                      heading: p.arriving ? path.arrivalHeading : path.departureHeading,
                      length: known > 0 ? known : spec.length, busy: p.arriving ? rollOut : Self.photoStart)
