@@ -25,7 +25,7 @@ final class GroundPhotos {
     /// Pictures of airports are kept, so opening the 3D view again doesn't fetch them again.
     private static let cache: NSCache<NSString, GroundPhoto> = {
         let cache = NSCache<NSString, GroundPhoto>()
-        cache.countLimit = 6
+        cache.countLimit = 3
         return cache
     }()
 
@@ -49,9 +49,11 @@ final class GroundPhotos {
     private weak var view: SCNView?
     private let wide = Layer(side: 160_000, order: -118)
     private let sharp = Layer(side: 56_000, order: -116)
+    private let detailed: Bool
     private var isStopped = false
 
-    init(world: SCNNode, view: SCNView) {
+    init(world: SCNNode, view: SCNView, detailed: Bool) {
+        self.detailed = detailed
         self.world = world
         self.view = view
     }
@@ -64,7 +66,7 @@ final class GroundPhotos {
     func update(place: CLLocationCoordinate2D, heading: Double, height: Double, clock: Double, longFlight: Bool) {
         refresh(wide, place: place, heading: heading, clock: clock)
         // On long flights the wide pictures do, to save data.
-        if height > 600 && !(longFlight && height > 6_000) {
+        if detailed && height > 600 && !(longFlight && height > 6_000) {
             refresh(sharp, place: place, heading: heading, clock: clock)
         }
         for layer in [wide, sharp] {
@@ -127,8 +129,14 @@ final class GroundPhotos {
         for look in views {
             let spot = Geo.destination(from: threshold, bearing: heading, km: look.along / 1000)
             Task { @MainActor [weak self, weak airport] in
-                guard let photo = await Self.fetch(spot, side: look.side, keep: true),
-                      let self, !self.isStopped else { return }
+                var photo: GroundPhoto?
+                for attempt in 0..<4 {
+                    if attempt > 0 { try? await Task.sleep(for: .seconds(8)) }
+                    guard let self, !self.isStopped, airport != nil else { return }
+                    photo = await Self.fetch(spot, side: look.side, keep: true)
+                    if photo != nil { break }
+                }
+                guard let photo, let self, !self.isStopped else { return }
                 let node = Self.node(for: photo, order: look.order)
                 node.position = SCNVector3(0, 0, Float(-look.along))
                 node.eulerAngles.y = Float(heading * Double.pi / 180)

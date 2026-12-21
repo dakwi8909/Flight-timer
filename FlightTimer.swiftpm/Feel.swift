@@ -125,7 +125,9 @@ final class Feel {
         }
         // A deep, soft drum: the pitch drops from 150 to 55 Hz.
         thump = Self.makeBuffer(format, seconds: 0.4) { t, noise in
-            let phase = 2 * Double.pi * (55 * t + 95 * 0.035 * (1 - exp(-t / 0.035)))
+            let glide: Double = 1 - exp(-t / 0.035)
+            let cycles: Double = 55 * t + 3.325 * glide
+            let phase: Double = 2 * Double.pi * cycles
             let attack = 1 - exp(-t / 0.002)
             let body = sin(phase) * exp(-t / 0.09)
             // The overtone keeps it audible on small speakers.

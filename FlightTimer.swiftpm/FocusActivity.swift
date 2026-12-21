@@ -20,13 +20,19 @@ enum FocusActivity: String, CaseIterable, Identifiable {
         case .exercise: return "Exercise"
         case .meditate: return "Meditate"
         case .cook: return "Cook"
-        case .music: return "Practise music"
+        case .music: return "Music"
         case .tidy: return "Tidy up"
         }
     }
 
     /// For the middle of a sentence: "25 min to study".
-    var phrase: String { title.lowercased() }
+    var phrase: String {
+        switch self {
+        case .music: return "practise music"
+        case .tidy: return "tidy up"
+        default: return title.lowercased()
+        }
+    }
 
     var symbol: String {
         switch self {

@@ -33,7 +33,7 @@ struct ContentView: View {
     @State private var camAngle: CamAngle = .auto
     /// Where the small live window sits on the map. Drag it to another corner to move it.
     @AppStorage("camCorner") private var camCorner: CamCorner = .bottomTrailing
-    @State private var camDrag = CGSize.zero
+    @GestureState(resetTransaction: Transaction(animation: .snappy)) private var camDrag = CGSize.zero
     /// The panel's instruments, opened with its arrow.
     @AppStorage("showInstruments") private var showInstruments = false
     /// Hides the panel for a clean full-screen view.
@@ -202,7 +202,6 @@ struct ContentView: View {
         showCam = true
         camAngle = .auto
         panelHidden = false
-        camDrag = .zero
     }
 
     private func flightEnded() {
@@ -211,7 +210,8 @@ struct ContentView: View {
     }
 
     private func bookFlight() {
-        guard model.isValidRoute else { return }
+        guard model.isValidRoute, airports.isLoaded else { return }
+        GroundPhotos.prefetch(model.path, busy: FlightSceneController.photoStart)
         bookingDraft = Booking.draft(origin: model.origin, destination: model.destination, plane: model.plane,
                                      plannedSeconds: model.flightSeconds, passengerName: passengerName,
                                      activity: FocusActivity(rawValue: activityID))
@@ -381,6 +381,7 @@ struct ContentView: View {
                     FlightSceneView(model: model, angle: camAngle, seat: session.booking?.seat ?? "")
                         .ignoresSafeArea(edges: camEdges)
                 }
+                .overlay(alignment: .topLeading) { imageryCredit }
                 .overlay(alignment: .bottom) { camBar }
                 .overlay(alignment: .top) { miniCountdown }
         } else {
@@ -388,6 +389,17 @@ struct ContentView: View {
                 .overlay { camWindow }
                 .overlay(alignment: .top) { miniCountdown }
         }
+    }
+
+    /// The ground in the 3D view is Apple's satellite imagery.
+    private var imageryCredit: some View {
+        Text("Imagery: Apple Maps")
+            .font(.caption2)
+            .foregroundStyle(.white.opacity(0.8))
+            .shadow(color: .black.opacity(0.6), radius: 2)
+            .padding(.leading, 16)
+            .padding(.top, 14)
+            .allowsHitTesting(false)
     }
 
     /// Camera angles, along the bottom of the live cam and beside the floating panel.
@@ -496,18 +508,16 @@ struct ContentView: View {
                 .position(x: home.x + camDrag.width, y: home.y + camDrag.height)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: camCorner)
-        .onAppear { camDrag = .zero }
     }
 
     private func camDragGesture(home: CGPoint, size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .onChanged { camDrag = $0.translation }
+            .updating($camDrag) { value, state, _ in state = value.translation }
             .onEnded { value in
                 let x = home.x + value.predictedEndTranslation.width
                 let y = home.y + value.predictedEndTranslation.height
                 withAnimation(motion) {
                     camCorner = CamCorner(top: y < size.height / 2, leading: x < size.width / 2)
-                    camDrag = .zero
                 }
             }
     }
@@ -943,7 +953,7 @@ struct BookingDock: View {
                 roundGlass("chevron.left", "Back") { go(to: previous) }
             }
             tabs
-            if step != .plane && activity != nil && model.isValidRoute {
+            if step != .plane && activity != nil && model.isValidRoute && airports.isLoaded && !isFinding {
                 // For anyone happy with last time's choices.
                 roundGlass("ticket.fill", "Skip to the ticket", action: onBook)
                     .accessibilityHint("Books with the task, route and plane already chosen")
@@ -1276,6 +1286,7 @@ struct BookingDock: View {
         } else {
             Button(finalTitle, action: finish)
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(!airports.isLoaded || isFinding)
         }
     }
 

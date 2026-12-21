@@ -12,22 +12,26 @@ as a live timer.
   nozzles; spinning propellers; landing gear that retracts after takeoff; flashing navigation
   lights. On the map it pitches up on takeoff, banks in turns and casts a shadow that moves away
   as it climbs. It also follows the map's tilt.
-- **Focus flights**: tap **Book flight** to get a boarding pass with your name, flight
-  number, gate and seat (pick your own seat on a seat map), then tap **Board**. While you fly,
-  a focus screen shows the countdown, arrival time and phase. You hear a cabin sound that
-  follows the flight (engines spool up on takeoff, quieter in cruise), with a soft seatbelt chime and no voices. Leaving the app counts as an interruption and
+- **Task, Route, Plane**: three tabs over the satellite map. Pick what you'll do (study, work,
+  read, code and more), where you'll fly or how long you want (25, 30, 45 or 60 minutes in one
+  tap), and the plane. Your last choices are remembered, and a ticket button skips ahead.
+- **Focus flights**: choose your seat, then tear the stub off your ticket with your finger to
+  board; it bumps, pops and rips. While you fly, a small panel shows the countdown, what you're
+  doing and the phase. The cabin sound follows the flight (engines spool up on takeoff, quieter in
+  cruise), with a soft seatbelt chime and no voices. Leaving the app counts as an interruption and
   sends a "please return to your seat" reminder. You can end a flight early.
 - **App blocking**: choose apps and websites to block during a flight (Screen Time). See the
   note under *Running it*.
 - **Logbook**: every flight is saved, with total focus time, flights, distance, a daily streak,
-  a chart of the week and passport stamps for each city you've reached. You get an arrival
+  a chart of the week, time by activity and passport stamps for each city you've reached. You get an arrival
   summary when you land.
 - **Live 3D cam**: while you fly, watch the flight in 3D: taxi out along the yellow line, take off
   from a runway with the real length and number, climb through cloud, cruise with vapour trails, then
   approach, touch down in a puff of tyre smoke and taxi in. The sky follows the real time of day
   where the plane is. Eight cameras: Auto (picks the best shot), Chase, Gear, Side, Front, Window (from your
   side of the plane), Pilot and Tower. Drag to look round, pinch to zoom, double-tap to reset.
-  Scenery round the airports is generic, not a copy of the real place.
+  The ground is Apple's satellite imagery of the real airport and the land you cross, lined up with
+  the real runway. Buildings and taxiways are generic. Without a connection you see painted fields.
 - **Working landing gear, flaps and spoilers**: the gear folds up 3 seconds after lift-off and comes
   down about a minute before landing, with gear lights on the flight panel. You can also work the
   gear yourself on the plane turntable before you book.
@@ -52,9 +56,8 @@ as a live timer.
   the camera follows the plane down the runway and pulls back as it climbs.
 - **Landing notification** when the flight arrives, even if the app is in the background.
 - Follow mode keeps the camera on the plane.
-- **iPad layout**: on iPad (and iPhone in landscape) the controls move to a side panel so
-  the map uses the full height, and every plane is shown at once in a grid. In Split View or
-  Slide Over it switches back to the compact iPhone layout automatically.
+- **iPad layout**: the map or the 3D view fills the whole screen, with the controls in a small
+  floating panel. It works in both orientations and in Split View.
 
 Flight time is worked out from the flight profile in `FlightProfile.swift`: taxi, takeoff run,
 climb, cruise, descent, landing run and taxi. Short flights don't reach full cruising height.
@@ -91,6 +94,8 @@ to the app target, and run it on a device.
 | `BoardingPass.swift` | Boarding pass and seat map |
 | `FocusSession.swift` | Focus flight session, the in-flight focus screen and settings |
 | `CabinAudio.swift` | Generated cabin sound and chimes |
+| `GroundPhotos.swift` | Satellite pictures of the real ground for the 3D view |
+| `FocusActivity.swift` | The tasks you can choose |
 | `Feel.swift` | Vibration and generated sounds for tearing the ticket, picking a seat and the arrival stamp |
 | `AppBlocker.swift` | Screen Time app blocking |
 | `Logbook.swift` | Saved flights, stats, streak and the arrival summary |

@@ -87,7 +87,9 @@ final class FlightSceneController: NSObject {
     private let world = SCNNode()          // metres, scaled down to plane lengths
     private let ground = FlightWorld.makeGround()
     private let clouds = SCNNode()
-    private lazy var photos = GroundPhotos(world: world, view: view)
+    /// The small window over the map does without the sharpest pictures.
+    private var detailed = true
+    private lazy var photos = GroundPhotos(world: world, view: view, detailed: detailed)
     private let holder = SCNNode()         // turns about the main wheels
     private let camera = SCNNode()
     private let sun = SCNNode()
@@ -139,6 +141,7 @@ final class FlightSceneController: NSObject {
     // MARK: Life cycle
 
     func start(interactive: Bool) {
+        detailed = interactive        // before anything touches `photos`
         view.scene = scene
         view.pointOfView = camera
         view.backgroundColor = .black
@@ -444,7 +447,7 @@ final class FlightSceneController: NSObject {
         airport = node
         photos.dress(node, threshold: p.arriving ? path.arrivalThreshold : path.departureThreshold,
                      heading: p.arriving ? path.arrivalHeading : path.departureHeading,
-                     length: spec.length, busy: p.arriving ? rollOut : Self.photoStart)
+                     length: known > 0 ? known : spec.length, busy: p.arriving ? rollOut : Self.photoStart)
     }
 
     /// Middle of the sharpest picture at the departure airport, metres along the runway.
@@ -475,7 +478,7 @@ final class FlightSceneController: NSObject {
             }
         }
         photos.update(place: p.spot, heading: heading, height: p.height, clock: clock,
-                      longFlight: model.flightSeconds > 3 * 3600)
+                      longFlight: model.flightSeconds > 90 * 60)
 
         // The painted fields and clouds repeat, so only the distance matters. 48 km is a whole
         // number of every pattern: nothing jumps when it wraps.
@@ -486,7 +489,10 @@ final class FlightSceneController: NSObject {
         drift.north = (drift.north + moved * cos(h)).truncatingRemainder(dividingBy: 48_000)
         let e: Double = drift.east.truncatingRemainder(dividingBy: FlightWorld.fieldTile)
         let n: Double = drift.north.truncatingRemainder(dividingBy: FlightWorld.fieldTile)
-        ground.position = SCNVector3(Float(n * sin(h) - e * cos(h)), 0, Float(e * sin(h) + n * cos(h)))
+        let sh: Double = sin(h), ch: Double = cos(h)
+        let gx: Double = n * sh - e * ch
+        let gz: Double = e * sh + n * ch
+        ground.position = SCNVector3(Float(gx), 0, Float(gz))
         ground.eulerAngles.y = Float(h)
     }
 
@@ -711,7 +717,12 @@ final class FlightSceneController: NSObject {
         if chosen == .tower, p.nearAirport, p.height < 1_200 {
             snapNext = true
             let postAlong = p.arriving ? Self.touchdown + 250 : 1_100.0
-            let eye = SCNVector3(Float((-130 - p.across) / L), Float((7 - p.height) / L), Float((p.along - postAlong) / L))
+            let eye: SCNVector3
+            if let airport {
+                eye = airport.convertPosition(SCNVector3(-130, 7, Float(-postAlong)), to: nil)
+            } else {
+                eye = SCNVector3(Float((-130 - p.across) / L), Float((7 - p.height) / L), Float((p.along - postAlong) / L))
+            }
             camera.position = eye
             let target = SCNVector3(0, 0.08, 0)
             camera.look(at: target, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
