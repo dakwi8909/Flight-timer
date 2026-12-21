@@ -121,7 +121,7 @@ private enum LogbookFormat {
         return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 
-    static let stampTints: [Color] = [.red, .indigo, .teal, .purple, .orange, .blue, .green, .pink, .brown]
+    static let stampTints: [Color] = [Palette.burgundyText, Palette.greenText, Palette.brassText, Palette.ink]
 
     /// A stable small number derived from a string, so stamps keep their tilt and ink.
     static func seed(_ text: String) -> Int {
@@ -154,7 +154,8 @@ struct LogbookView: View {
                     content
                 }
             }
-            .navigationTitle("Logbook")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .houseSheet("Logbook")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -171,15 +172,16 @@ struct LogbookView: View {
                     .listRowBackground(Color.clear)
             }
 
-            Section("This week") {
+            Section(header: SectionTitle("This week")) {
                 LogbookWeekChart(entries: logbook.entries)
                     .frame(height: 160)
                     .padding(.vertical, 6)
             }
+            .listRowBackground(Palette.card)
 
             let stamps = stampList
             if !stamps.isEmpty {
-                Section("Passport stamps") {
+                Section(header: SectionTitle("Passport stamps")) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 14) {
                             ForEach(stamps) { stamp in
@@ -190,13 +192,15 @@ struct LogbookView: View {
                         .padding(.vertical, 12)
                     }
                     .listRowInsets(EdgeInsets())
+                    .listRowBackground(Palette.card)
                 }
             }
 
             ForEach(dayGroups) { group in
-                Section(LogbookFormat.dayTitle(group.day)) {
+                Section(header: SectionTitle(LogbookFormat.dayTitle(group.day))) {
                     ForEach(group.entries) { entry in
                         LogbookFlightRow(entry: entry)
+                            .listRowBackground(Palette.card)
                     }
                     .onDelete { offsets in
                         let doomed = offsets.compactMap { index in
@@ -256,16 +260,16 @@ private struct LogbookStatsGrid: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             LogbookStatCard(title: "Focus time",
                             value: LogbookFormat.duration(logbook.totalFocusSeconds),
-                            symbol: "clock.fill", tint: .blue)
+                            symbol: "clock.fill", tint: Palette.ink)
             LogbookStatCard(title: "Flights completed",
                             value: "\(logbook.completedCount)",
-                            symbol: "airplane.arrival", tint: .green)
+                            symbol: "airplane.arrival", tint: Palette.greenText)
             LogbookStatCard(title: "Distance flown",
                             value: LogbookFormat.distance(logbook.totalDistanceKm),
-                            symbol: "globe.europe.africa.fill", tint: .teal)
+                            symbol: "globe.europe.africa.fill", tint: Palette.brassText)
             LogbookStatCard(title: "Current streak",
                             value: logbook.currentStreakDays == 1 ? "1 day" : "\(logbook.currentStreakDays) days",
-                            symbol: "flame.fill", tint: .orange)
+                            symbol: "flame.fill", tint: Palette.burgundyText)
         }
     }
 }
@@ -280,17 +284,17 @@ private struct LogbookStatCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: symbol)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(tint.legible)
+                .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(value)
-                .font(.title3.weight(.bold).monospacedDigit())
+                .font(.system(.title3, design: .serif, weight: .bold).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: UIStyle.tileRadius, style: .continuous))
+        .tileSurface()
     }
 }
 
@@ -324,7 +328,7 @@ private struct LogbookWeekChart: View {
         Chart(days) { day in
             BarMark(x: .value("Day", day.label),
                     y: .value("Minutes", day.minutes))
-                .foregroundStyle(day.id == 0 ? Color.accentColor : Color.accentColor.opacity(0.45))
+                .foregroundStyle(day.id == 0 ? Palette.greenText : Palette.brass.opacity(0.7))
                 .cornerRadius(4)
         }
         .chartYAxisLabel("min")
@@ -338,7 +342,7 @@ private struct LogbookStampBadge: View {
     let date: Date
 
     private var seed: Int { LogbookFormat.seed(code) }
-    private var tint: Color { LogbookFormat.stampTints[seed % LogbookFormat.stampTints.count].legible }
+    private var tint: Color { LogbookFormat.stampTints[seed % LogbookFormat.stampTints.count] }
     private var tilt: Double { Double(seed % 31) - 15 }
 
     var body: some View {
@@ -352,7 +356,7 @@ private struct LogbookStampBadge: View {
                 Image(systemName: "airplane")
                     .font(.system(size: 10, weight: .bold))
                 Text(code)
-                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .font(.system(size: 20, weight: .heavy, design: .serif))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text(date.formatted(.dateTime.day().month(.abbreviated).year(.twoDigits)).uppercased())
@@ -380,10 +384,10 @@ private struct LogbookStatusBadge: View {
         Label(completed ? "Completed" : "Ended early",
               systemImage: completed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
             .font(.caption2.weight(.bold))
-            .foregroundStyle((completed ? Color.green : Color.orange).legible)
+            .foregroundStyle(completed ? Palette.greenText : Palette.burgundyText)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background((completed ? Color.green : Color.orange).opacity(0.15), in: Capsule())
+            .background((completed ? Palette.greenText : Palette.burgundyText).opacity(0.12), in: Capsule())
     }
 }
 
@@ -399,7 +403,7 @@ private struct LogbookFlightRow: View {
                 } else {
                     Image(systemName: "airplane")
                         .font(.title2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSoft)
                 }
             }
             .frame(width: 48, height: 48)
@@ -409,16 +413,16 @@ private struct LogbookFlightRow: View {
                     Text(booking.originCode)
                     Image(systemName: "arrow.right")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSoft)
                     Text(booking.destinationCode)
                     Spacer(minLength: 4)
                     LogbookStatusBadge(completed: entry.completed)
                 }
-                .font(.headline.monospaced())
+                .font(.system(.headline, design: .serif, weight: .bold))
 
                 Text("\(booking.originCity) → \(booking.destinationCity)")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.inkSoft)
                     .lineLimit(1)
 
                 Text("\(LogbookFormat.duration(entry.flownSeconds)) of \(LogbookFormat.duration(booking.plannedSeconds))")
@@ -431,11 +435,11 @@ private struct LogbookFlightRow: View {
                     }
                     if entry.distractions > 0 {
                         Label(LogbookFormat.interruptions(entry.distractions), systemImage: "bell.badge")
-                            .foregroundStyle(Color.orange.legible)
+                            .foregroundStyle(Palette.burgundyText)
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
                 .lineLimit(1)
             }
         }
@@ -460,9 +464,7 @@ struct ArrivalSummaryView: View {
         self.onDone = onDone
     }
 
-    private var accent: Color { (entry.completed ? Color.green : Color.orange).legible }
-    private var glow: Color { entry.completed ? .green : .orange }
-    private var planeTint: Color { LogbookFormat.plane(named: entry.booking.planeName)?.tint ?? .blue }
+    private var accent: Color { entry.completed ? Palette.greenText : Palette.burgundyText }
 
     private var flownDistance: Double {
         if entry.completed { return entry.booking.distanceKm }
@@ -474,7 +476,7 @@ struct ArrivalSummaryView: View {
     var body: some View {
         let booking = entry.booking
         ZStack {
-            LinearGradient(colors: [glow.opacity(0.28), Color(uiColor: .systemBackground)],
+            LinearGradient(colors: [Palette.camel.opacity(0.45), Palette.paper],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
@@ -485,7 +487,7 @@ struct ArrivalSummaryView: View {
 
                     VStack(spacing: 6) {
                         Text(entry.completed ? "Welcome to \(booking.destinationCity)" : "Flight ended early")
-                            .font(.largeTitle.weight(.bold))
+                            .font(.system(.largeTitle, design: .serif, weight: .bold))
                             .multilineTextAlignment(.center)
                         HStack(spacing: 10) {
                             Text(booking.originCode)
@@ -493,10 +495,10 @@ struct ArrivalSummaryView: View {
                                 .foregroundStyle(accent)
                             Text(booking.destinationCode)
                         }
-                        .font(.title2.weight(.semibold).monospaced())
+                        .font(.system(.title2, design: .serif, weight: .semibold))
                         Text(booking.flightNumber)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.inkSoft)
                     }
 
                     flightCard
@@ -504,14 +506,11 @@ struct ArrivalSummaryView: View {
 
                     Button(action: onDone) {
                         Text("Done")
-                            .font(.headline)
+                            .font(.system(.headline, design: .serif, weight: .bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .tint(planeTint.strongFill)
-                    .controlSize(.large)
+                    .buttonStyle(PrimaryButtonStyle())
                     .padding(.top, 4)
                 }
                 .frame(maxWidth: 520)
@@ -522,8 +521,10 @@ struct ArrivalSummaryView: View {
                 .offset(y: cardShown ? 0 : 24)
             }
         }
-        .sensoryFeedback(.impact(weight: .heavy), trigger: stampDown)
+        .background(Palette.paper.ignoresSafeArea())
+        .foregroundStyle(Palette.ink)
         .onAppear {
+            Feel.shared.stamp(after: reduceMotion ? 0 : 0.6)   // as the stamp lands
             if reduceMotion {
                 cardShown = true
                 stampDown = true
@@ -543,7 +544,7 @@ struct ArrivalSummaryView: View {
                 .padding(10)
             VStack(spacing: 2) {
                 Text(entry.completed ? "ARRIVED" : "DIVERTED")
-                    .font(.system(size: 22, weight: .black, design: .rounded))
+                    .font(.system(size: 22, weight: .black, design: .serif))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 Text(entry.booking.destinationCode)
@@ -584,7 +585,7 @@ struct ArrivalSummaryView: View {
             }
         }
         .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous))
+        .surface(Palette.card, radius: UIStyle.cardRadius)
     }
 
     private var totalsCard: some View {
@@ -596,7 +597,7 @@ struct ArrivalSummaryView: View {
             LogbookTotalCell(value: "\(logbook.currentStreakDays)", caption: "Day streak", symbol: "flame.fill")
         }
         .padding(.vertical, 14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous))
+        .surface(Palette.card, radius: UIStyle.cardRadius)
     }
 }
 
@@ -608,7 +609,7 @@ private struct LogbookSummaryRow: View {
     var body: some View {
         HStack {
             Label(title, systemImage: symbol)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
             Spacer(minLength: 8)
             Text(value)
                 .fontWeight(.semibold)
@@ -628,16 +629,16 @@ private struct LogbookTotalCell: View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
                 if let symbol {
-                    Image(systemName: symbol).foregroundStyle(.orange)
+                    Image(systemName: symbol).foregroundStyle(Palette.brassText)
                 }
                 Text(value)
-                    .font(.headline.monospacedDigit())
+                    .font(.system(.headline, design: .serif, weight: .bold).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
             Text(caption)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
         }
         .frame(maxWidth: .infinity)
     }

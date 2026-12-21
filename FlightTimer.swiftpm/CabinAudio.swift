@@ -2,7 +2,7 @@ import Foundation
 import AVFoundation
 
 /// Cabin sound for a focus flight: a synthesized engine/cabin ambience that follows the
-/// flight phase, a two-tone seatbelt chime, and spoken captain/crew announcements.
+/// flight phase, and a two-tone seatbelt chime. There are no voices.
 ///
 /// Everything is generated in code (no audio files).
 ///
@@ -15,8 +15,6 @@ final class CabinAudio: @unchecked Sendable {
 
     /// Engine/cabin ambience and chimes. Changing it mid-flight fades in/out on the next `update`.
     var soundOn: Bool = true
-    /// Spoken captain/crew announcements (independent of `soundOn`).
-    var announcementsOn: Bool = true
 
     // MARK: - Audio graph
 
@@ -27,19 +25,12 @@ final class CabinAudio: @unchecked Sendable {
     private let synth = CabinSynth()
     private var sampleRate: Double = 44_100
 
-    // MARK: - Speech
-
-    private let speech = AVSpeechSynthesizer()
-
     // MARK: - Flight state
 
-    private var booking: Booking?
-    private var flightStartedAt = Date()
     private var inFlight = false
     private var isProp = false
     private var lastPhase: FlightPhase?
     private var landingStartSpeed: Double = 0
-    private var spoken: Set<CabinCue> = []
     private var lastChimeAt = Date.distantPast
     private var lastRestartAttempt = Date.distantPast
     /// Bumped whenever a flight begins or everything stops, so delayed work from an older
@@ -50,17 +41,13 @@ final class CabinAudio: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// Configures the audio session, starts the ambience at gate level and plays the boarding
-    /// chime + welcome announcement.
+    /// Configures the audio session, starts the ambience at gate level and plays the boarding chime.
     func beginFlight(_ booking: Booking) {
         generation += 1
-        self.booking = booking
-        flightStartedAt = Date()
         inFlight = true
         isProp = CabinAudio.isPropeller(booking.planeName)
         lastPhase = nil
         landingStartSpeed = 0
-        spoken = []
         lastChimeAt = .distantPast
 
         activateSession()
@@ -70,11 +57,10 @@ final class CabinAudio: @unchecked Sendable {
         if soundOn { _ = startEngineIfNeeded() }
 
         chime()
-        say(.welcome, welcomeText(booking), essential: true)
     }
 
     /// Call about once a second while the flight runs. Adapts the sound to the phase and plays
-    /// each chime/announcement once, on the matching phase transition.
+    /// each chime once, on the matching phase transition.
     func update(phase: FlightPhase, speedKmh: Double, altitudeFraction: Double) {
         guard inFlight else { return }
 
@@ -86,7 +72,7 @@ final class CabinAudio: @unchecked Sendable {
         // Engine running state follows `soundOn` (fade in / fade out then pause).
         if soundOn {
             _ = startEngineIfNeeded()
-        } else if let engine, engine.isRunning, synth.master < 0.0005, !speech.isSpeaking {
+        } else if let engine, engine.isRunning, synth.master < 0.0005 {
             engine.pause()
         }
 
@@ -96,23 +82,10 @@ final class CabinAudio: @unchecked Sendable {
         lastPhase = phase
     }
 
-    /// Arrival (completed) or diversion (ended early) announcement, then fades out and stops the engine.
-    func endFlight(_ booking: Booking, completed: Bool) {
+    /// Chimes for the arrival, then fades out and stops the engine.
+    func endFlight() {
         inFlight = false
-        self.booking = booking
-
         chime()
-        if completed {
-            if !spoken.contains(.landing) {
-                say(.landing, landingText(booking), essential: true)
-            }
-            say(.gate, "We have arrived at the gate. Thank you for flying with us, and well done on a focused flight.",
-                essential: true)
-        } else if !spoken.contains(.diversion) {
-            if speech.isSpeaking { speech.stopSpeaking(at: .word) }
-            say(.diversion, "This is your captain speaking. We are diverting and will be landing shortly.",
-                essential: true)
-        }
 
         // Fade the ambience out; stop the engine once the chime has rung out.
         synth.targetMaster = 0
@@ -122,15 +95,14 @@ final class CabinAudio: @unchecked Sendable {
             self.chimePlayer?.stop()
             self.engine?.stop()
             self.synth.resetLevels()
-            self.deactivateWhenQuiet(token: token, attemptsLeft: 30)
+            self.deactivateSession()
         }
     }
 
-    /// Immediate silence: stops speech, chimes and the engine, and deactivates the audio session.
+    /// Immediate silence: stops chimes and the engine, and deactivates the audio session.
     func stopAll() {
         generation += 1
         inFlight = false
-        if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
         chimePlayer?.stop()
         engine?.stop()
         synth.targetMaster = 0
@@ -152,22 +124,13 @@ final class CabinAudio: @unchecked Sendable {
     // MARK: - Phase handling
 
     private func handleTransition(from previous: FlightPhase, to phase: FlightPhase) {
-        guard let booking else { return }
         switch phase {
         case .takeoff:
-            if previous == .atGate || previous == .taxiOut {
-                chime()
-                say(.takeoff, "Cabin crew, prepare for take-off.", essential: false)
-            }
+            if previous == .atGate || previous == .taxiOut { chime() }
         case .cruise:
             if previous == .climb { chime() }   // seatbelt sign off
         case .descent:
             chime()
-            say(.descent, descentText(booking), essential: false)
-        case .taxiIn, .arrived:
-            if previous == .landing || previous == .descent {
-                say(.landing, landingText(booking), essential: true)
-            }
         default:
             break
         }
@@ -206,7 +169,6 @@ final class CabinAudio: @unchecked Sendable {
 
         var master = (0.09 + 0.22 * thrust) * levelScale
         if !soundOn || !inFlight { master = 0 }
-        if speech.isSpeaking { master *= 0.6 }   // duck the cabin under announcements
 
         let cutoff = 220 + 2600 * thrust * thrust
         let toneGain = isProp ? (0.5 + 0.3 * thrust) : (0.22 + 0.3 * thrust)
@@ -321,74 +283,6 @@ final class CabinAudio: @unchecked Sendable {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
-    /// After a flight ends, release the session once the last announcement has finished.
-    private func deactivateWhenQuiet(token: Int, attemptsLeft: Int) {
-        guard generation == token, !inFlight else { return }
-        if speech.isSpeaking && attemptsLeft > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                self?.deactivateWhenQuiet(token: token, attemptsLeft: attemptsLeft - 1)
-            }
-            return
-        }
-        deactivateSession()
-    }
-
-    // MARK: - Announcements
-
-    /// Speaks a cue once per flight. Non-essential cues are skipped if something is still being
-    /// said (very short flights), so announcements never pile up behind each other.
-    private func say(_ cue: CabinCue, _ text: String, essential: Bool) {
-        guard !spoken.contains(cue) else { return }
-        spoken.insert(cue)
-        guard announcementsOn else { return }
-        if !essential && speech.isSpeaking { return }
-        if !soundOn { activateSession() }   // speech still needs an active playback session
-
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = CabinAudio.voice
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.92
-        utterance.pitchMultiplier = 0.95
-        utterance.volume = 1
-        utterance.preUtteranceDelay = 0.7    // let the chime ring first
-        utterance.postUtteranceDelay = 0.3
-        speech.speak(utterance)              // the synthesizer queues; utterances never overlap
-    }
-
-    private static let voice: AVSpeechSynthesisVoice? = {
-        let code = AVSpeechSynthesisVoice.currentLanguageCode()
-        if code.lowercased().hasPrefix("en"), let v = AVSpeechSynthesisVoice(language: code) { return v }
-        return AVSpeechSynthesisVoice(language: "en-US")
-    }()
-
-    private func welcomeText(_ b: Booking) -> String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        let greeting = hour < 12 ? "Good morning" : (hour < 18 ? "Good afternoon" : "Good evening")
-        var text = "\(greeting), this is your captain speaking. Welcome aboard flight \(CabinAudio.spell(b.flightNumber)) "
-            + "from \(CabinAudio.city(b.originCity, b.originCode)) to \(CabinAudio.city(b.destinationCity, b.destinationCode)). "
-        if b.plannedSeconds >= 60 {
-            text += "Our flight time today is \(CabinAudio.duration(b.plannedSeconds)). "
-        }
-        text += "Please sit back, relax and focus."
-        return text
-    }
-
-    private func descentText(_ b: Booking) -> String {
-        let city = CabinAudio.city(b.destinationCity, b.destinationCode)
-        let remaining = b.plannedSeconds - Date().timeIntervalSince(flightStartedAt)
-        let minutes = Int((remaining / 60).rounded())
-        let when: String
-        if remaining <= 0 || minutes < 2 {
-            when = "We'll be on the ground in just a couple of minutes."
-        } else {
-            when = "We'll be on the ground in about \(CabinAudio.duration(Double(minutes) * 60))."
-        }
-        return "We've started our descent into \(city). \(when)"
-    }
-
-    private func landingText(_ b: Booking) -> String {
-        "Welcome to \(CabinAudio.city(b.destinationCity, b.destinationCode)). Please remain seated until the seatbelt sign is off."
-    }
-
     // MARK: - Helpers
 
     private static func isPropeller(_ planeName: String) -> Bool {
@@ -396,31 +290,6 @@ final class CabinAudio: @unchecked Sendable {
         if name.hasPrefix("atr") { return true }
         return ["cessna", "pilatus", "pc-12", "dash 8", "king air", "turboprop"].contains { name.contains($0) }
     }
-
-    private static func city(_ city: String, _ code: String) -> String {
-        let c = city.trimmingCharacters(in: .whitespaces)
-        return c.isEmpty ? code : c
-    }
-
-    /// "FT 482" -> "F T 4 8 2" so it is read letter by letter, digit by digit.
-    private static func spell(_ flightNumber: String) -> String {
-        flightNumber.filter { $0.isLetter || $0.isNumber }.map { String($0) }.joined(separator: " ")
-    }
-
-    /// 23280 s -> "6 hours 28 minutes".
-    private static func duration(_ seconds: Double) -> String {
-        let total = max(1, Int((seconds / 60).rounded()))
-        let h = total / 60, m = total % 60
-        var parts: [String] = []
-        if h > 0 { parts.append(h == 1 ? "1 hour" : "\(h) hours") }
-        if m > 0 { parts.append(m == 1 ? "1 minute" : "\(m) minutes") }
-        return parts.joined(separator: " ")
-    }
-}
-
-/// The announcements/cues spoken at most once per flight.
-private enum CabinCue: Hashable {
-    case welcome, takeoff, descent, landing, gate, diversion
 }
 
 /// Real-time noise + engine tone generator. Targets are written from the main thread; the

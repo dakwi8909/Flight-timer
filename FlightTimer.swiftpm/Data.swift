@@ -17,9 +17,9 @@ struct Airport: Identifiable, Hashable {
         }
         var color: Color {
             switch self {
-            case .large: .blue
-            case .medium: .teal
-            case .small: .green
+            case .large: Color(red: 0.13, green: 0.23, blue: 0.38)
+            case .medium: Color(red: 0.18, green: 0.36, blue: 0.28)
+            case .small: Color(red: 0.55, green: 0.40, blue: 0.20)
             }
         }
     }
@@ -253,47 +253,47 @@ struct Plane: Identifiable, Hashable {
 
     static let all: [Plane] = [
         Plane(name: "Cessna 172", kind: "Light aircraft", cruiseKmh: 226, rangeKm: 1_289, seats: 4,
-              lengthM: 8.3, tint: .orange, shape: .cessna172,
+              lengthM: 8.3, tint: Color(red: 0.71, green: 0.40, blue: 0.22), shape: .cessna172,  // terracotta
               performance: Performance(takeoffKmh: 100, approachKmh: 120, takeoffRollSeconds: 15, landingRollSeconds: 12,
                                        climbMinutes: 12, descentMinutes: 10, cruiseAltitudeM: 2_600)),
         Plane(name: "Pilatus PC-12", kind: "Turboprop", cruiseKmh: 528, rangeKm: 3_417, seats: 9,
-              lengthM: 14.4, tint: .teal, shape: .pc12,
+              lengthM: 14.4, tint: Color(red: 0.24, green: 0.42, blue: 0.42), shape: .pc12,  // lagoon
               performance: Performance(takeoffKmh: 160, approachKmh: 180, takeoffRollSeconds: 20, landingRollSeconds: 15,
                                        climbMinutes: 25, descentMinutes: 20, cruiseAltitudeM: 9_000)),
         Plane(name: "ATR 72", kind: "Regional turboprop", cruiseKmh: 510, rangeKm: 1_528, seats: 72,
-              lengthM: 27.2, tint: .mint, shape: .atr72,
+              lengthM: 27.2, tint: Color(red: 0.42, green: 0.51, blue: 0.39), shape: .atr72,  // sage
               performance: Performance(takeoffKmh: 210, approachKmh: 210, takeoffRollSeconds: 30, landingRollSeconds: 20,
                                        climbMinutes: 18, descentMinutes: 18, cruiseAltitudeM: 7_000)),
         Plane(name: "Learjet 75", kind: "Business jet", cruiseKmh: 861, rangeKm: 3_778, seats: 9,
-              lengthM: 17.7, tint: .indigo, shape: .learjet75,
+              lengthM: 17.7, tint: Color(red: 0.20, green: 0.25, blue: 0.40), shape: .learjet75,  // midnight
               performance: Performance(takeoffKmh: 230, approachKmh: 230, takeoffRollSeconds: 25, landingRollSeconds: 20,
                                        climbMinutes: 20, descentMinutes: 20, cruiseAltitudeM: 13_700)),
         Plane(name: "Boeing 737 MAX 8", kind: "Narrow-body jet", cruiseKmh: 839, rangeKm: 6_570, seats: 178,
-              lengthM: 39.5, tint: .blue, shape: .b737,
+              lengthM: 39.5, tint: Color(red: 0.13, green: 0.23, blue: 0.38), shape: .b737,  // navy
               performance: Performance(takeoffKmh: 270, approachKmh: 260, takeoffRollSeconds: 35, landingRollSeconds: 25,
                                        climbMinutes: 20, descentMinutes: 25, cruiseAltitudeM: 11_000)),
         Plane(name: "Airbus A320neo", kind: "Narrow-body jet", cruiseKmh: 833, rangeKm: 6_300, seats: 180,
-              lengthM: 37.6, tint: .cyan, shape: .a320,
+              lengthM: 37.6, tint: Color(red: 0.36, green: 0.50, blue: 0.58), shape: .a320,  // slate
               performance: Performance(takeoffKmh: 270, approachKmh: 255, takeoffRollSeconds: 35, landingRollSeconds: 25,
                                        climbMinutes: 20, descentMinutes: 25, cruiseAltitudeM: 11_000)),
         Plane(name: "Boeing 787-9", kind: "Wide-body jet", cruiseKmh: 903, rangeKm: 14_140, seats: 290,
-              lengthM: 62.8, tint: .purple, shape: .b787,
+              lengthM: 62.8, tint: Color(red: 0.36, green: 0.22, blue: 0.32), shape: .b787,  // aubergine
               performance: Performance(takeoffKmh: 290, approachKmh: 270, takeoffRollSeconds: 40, landingRollSeconds: 30,
                                        climbMinutes: 25, descentMinutes: 28, cruiseAltitudeM: 12_000)),
         Plane(name: "Airbus A350-900", kind: "Wide-body jet", cruiseKmh: 903, rangeKm: 15_000, seats: 315,
-              lengthM: 66.8, tint: .pink, shape: .a350,
+              lengthM: 66.8, tint: Color(red: 0.62, green: 0.38, blue: 0.36), shape: .a350,  // rosewood
               performance: Performance(takeoffKmh: 290, approachKmh: 265, takeoffRollSeconds: 40, landingRollSeconds: 30,
                                        climbMinutes: 25, descentMinutes: 28, cruiseAltitudeM: 12_000)),
         Plane(name: "Boeing 747-8", kind: "Jumbo jet", cruiseKmh: 917, rangeKm: 14_320, seats: 410,
-              lengthM: 76.3, tint: .brown, shape: .b747,
+              lengthM: 76.3, tint: Color(red: 0.60, green: 0.46, blue: 0.27), shape: .b747,  // camel
               performance: Performance(takeoffKmh: 300, approachKmh: 285, takeoffRollSeconds: 50, landingRollSeconds: 35,
                                        climbMinutes: 25, descentMinutes: 28, cruiseAltitudeM: 11_000)),
         Plane(name: "Airbus A380", kind: "Double-decker jet", cruiseKmh: 903, rangeKm: 15_200, seats: 555,
-              lengthM: 72.7, tint: .red, shape: .a380,
+              lengthM: 72.7, tint: Color(red: 0.47, green: 0.13, blue: 0.18), shape: .a380,  // burgundy
               performance: Performance(takeoffKmh: 280, approachKmh: 260, takeoffRollSeconds: 50, landingRollSeconds: 35,
                                        climbMinutes: 30, descentMinutes: 30, cruiseAltitudeM: 12_000)),
         Plane(name: "Concorde", kind: "Supersonic jet", cruiseKmh: 2_179, rangeKm: 7_222, seats: 100,
-              lengthM: 61.7, tint: .gray, shape: .concorde,
+              lengthM: 61.7, tint: Color(red: 0.16, green: 0.30, blue: 0.24), shape: .concorde,  // racing green
               performance: Performance(takeoffKmh: 400, approachKmh: 300, takeoffRollSeconds: 35, landingRollSeconds: 30,
                                        climbMinutes: 40, descentMinutes: 35, cruiseAltitudeM: 18_000)),
     ]

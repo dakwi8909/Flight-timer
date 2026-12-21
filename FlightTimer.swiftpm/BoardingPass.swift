@@ -45,22 +45,18 @@ struct BoardingPassSheet: View {
                         Label(seatButtonTitle, systemImage: "carseat.right.fill")
                             .frame(maxWidth: 520)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .buttonBorderShape(.capsule)
-                    .tint(plane.tint.legible)
+                    .buttonStyle(QuietButtonStyle())
                     .disabled(isBoarding)
 
                     Text("Phones in focus mode. The flight lasts \(BoardingPassFormat.duration(booking.plannedSeconds)).")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSoft)
                         .multilineTextAlignment(.center)
                 }
                 .padding()
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Check-in")
-            .navigationBarTitleDisplayMode(.inline)
+            .houseSheet("Check-in")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -76,8 +72,9 @@ struct BoardingPassSheet: View {
             }
         }
         .interactiveDismissDisabled(isBoarding)
-        .sensoryFeedback(.success, trigger: stubTorn)
+        .onDisappear { Feel.shared.stop(after: 1.2) }
         .onAppear {
+            Feel.shared.prepare()
             booking.departure = Date()
             if booking.seat.isEmpty {
                 // Choosing a seat comes first.
@@ -102,10 +99,7 @@ struct BoardingPassSheet: View {
                         .frame(maxWidth: 520)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .tint(plane.tint.strongFill)
+                .buttonStyle(PrimaryButtonStyle())
             } else {
                 Label(isBoarding ? "Boarding…" : "Slide your finger along the dotted line to tear off the stub and board",
                       systemImage: isBoarding ? "airplane.departure" : "hand.draw")
@@ -119,7 +113,8 @@ struct BoardingPassSheet: View {
         .padding(.horizontal)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(.bar)
+        .background { Palette.paper.ignoresSafeArea() }
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
         .accessibilityAction(named: "Board") { board() }
     }
 
@@ -134,12 +129,13 @@ struct BoardingPassSheet: View {
             savedName = trimmed
         }
         booking.departure = Date()
+        Task { @MainActor in Feel.shared.tear() }
         cutProgress = 1
         withAnimation(.easeIn(duration: 0.6)) {
             stubTorn = true
         }
         let finished = booking
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) {
             onBoard(finished)
         }
     }
@@ -150,8 +146,8 @@ struct BoardingPassSheet: View {
 private enum BoardingPassPalette {
     static let paper = Color(red: 0.99, green: 0.97, blue: 0.92)
     static let ink = Color(red: 0.11, green: 0.12, blue: 0.16)
-    static let faded = Color(red: 0.42, green: 0.43, blue: 0.47)
-    static let rule = Color(red: 0.80, green: 0.78, blue: 0.73)
+    static let faded = Color(red: 0.36, green: 0.33, blue: 0.27)
+    static let rule = Color(red: 0.74, green: 0.61, blue: 0.36)
 }
 
 private struct BoardingPassCard: View {
@@ -164,20 +160,37 @@ private struct BoardingPassCard: View {
 
     let notch: CGFloat = 14
     let corner: CGFloat = 20
+    let cutSteps = 16
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+
+    /// How many holes of the perforation have given way.
+    var cutStep: Int { Int(cutProgress * CGFloat(cutSteps)) }
 
     var body: some View {
         VStack(spacing: 0) {
             mainPart
+                .overlay(alignment: .bottom) {
+                    if stubTorn && !reduceMotion { PaperScraps() }
+                }
+                // The card jumps up when the stub lets go.
+                .animation(.spring(response: 0.25, dampingFraction: 0.35)) { content in
+                    content.offset(y: stubTorn && !reduceMotion ? -9 : 0)
+                }
             stubPart
+                // A small jolt for every hole of the perforation.
+                .animation(.spring(response: 0.12, dampingFraction: 0.4)) { content in
+                    content.offset(y: cutStep % 2 == 1 && !reduceMotion ? 3 : 0)
+                }
                 // As the cut goes left to right the stub sags from the uncut end.
                 .rotationEffect(.degrees(stubTorn && !reduceMotion ? 9 : Double(cutProgress) * 2.5), anchor: .topTrailing)
                 .offset(x: stubTorn && !reduceMotion ? 50 : 0,
                         y: stubTorn && !reduceMotion ? 220 : cutProgress * 6)
                 .opacity(stubTorn ? 0 : 1)
         }
-        // Little ticks as each bit of the perforation gives way.
-        .sensoryFeedback(.selection, trigger: Int(cutProgress * 14))
+        // A bump you feel and hear as each bit of the perforation gives way.
+        .onChange(of: cutStep) { old, new in
+            if new > old && !stubTorn { Feel.shared.perforation(new, of: cutSteps) }
+        }
         // The card is printed paper: keep it light in dark mode too.
         .environment(\.colorScheme, .light)
     }
@@ -225,7 +238,7 @@ private struct BoardingPassCard: View {
                     .font(.caption2.weight(.semibold))
                     .opacity(0.85)
                 Text(booking.flightNumber)
-                    .font(.system(.title3, design: .monospaced, weight: .bold))
+                    .font(.system(.title3, design: .serif, weight: .bold))
             }
         }
         .foregroundStyle(.white)
@@ -272,7 +285,7 @@ private struct BoardingPassCard: View {
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
-                    .font(.system(.title3, design: .rounded, weight: .semibold))
+                    .font(.system(.title3, design: .serif, weight: .semibold))
                     .foregroundStyle(BoardingPassPalette.ink)
                 Image(systemName: "pencil")
                     .foregroundStyle(BoardingPassPalette.faded)
@@ -339,7 +352,7 @@ private struct BoardingPassCard: View {
             VStack(spacing: 0) {
                 BoardingPassFieldLabel(text: "SEAT")
                 Text(booking.seat.isEmpty ? "—" : booking.seat)
-                    .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                    .font(.system(.largeTitle, design: .serif, weight: .heavy))
                     .foregroundStyle(plane.tint.legible)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -409,6 +422,50 @@ private struct BoardingPassCard: View {
     }
 }
 
+/// Bits of paper that fly off the perforation when the stub comes away.
+private struct PaperScraps: View {
+    @State private var flying = false
+
+    private struct Scrap: Identifiable {
+        let id: Int
+        let start: CGFloat      // 0...1 along the tear
+        let drift: CGFloat
+        let drop: CGFloat
+        let size: CGFloat
+        let turn: Double
+    }
+
+    private static let scraps: [Scrap] = (0..<26).map { i in
+        Scrap(id: i,
+              start: (CGFloat(i) + 0.5) / 26,
+              drift: CGFloat.random(in: -50...50),
+              drop: CGFloat.random(in: -70...130),
+              size: CGFloat.random(in: 3...7),
+              turn: Double.random(in: -400...400))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ForEach(Self.scraps) { scrap in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(BoardingPassPalette.paper)
+                    .shadow(color: .black.opacity(0.35), radius: 1)
+                    .frame(width: scrap.size, height: scrap.size * 0.7)
+                    .rotationEffect(.degrees(flying ? scrap.turn : 0))
+                    .position(x: scrap.start * geo.size.width + (flying ? scrap.drift : 0),
+                              y: flying ? scrap.drop : 0)
+                    .opacity(flying ? 0 : 1)
+            }
+        }
+        .frame(height: 1)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.9)) { flying = true }
+        }
+    }
+}
+
 private struct BoardingPassAirportLabel: View {
     let code: String
     let city: String
@@ -417,7 +474,7 @@ private struct BoardingPassAirportLabel: View {
     var body: some View {
         VStack(alignment: alignment, spacing: 0) {
             Text(code)
-                .font(.system(.largeTitle, design: .rounded, weight: .heavy))
+                .font(.system(.largeTitle, design: .serif, weight: .heavy))
                 .foregroundStyle(BoardingPassPalette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -450,7 +507,7 @@ private struct BoardingPassField: View {
         VStack(alignment: .leading, spacing: 3) {
             BoardingPassFieldLabel(text: label)
             Text(value)
-                .font(.system(.body, design: .rounded, weight: .bold))
+                .font(.system(.body, design: .serif, weight: .bold))
                 .foregroundStyle(highlight ?? BoardingPassPalette.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -772,15 +829,14 @@ private struct SeatMapSheet: View {
                     }
                 }
             }
-            .navigationTitle("Choose your seat")
-            .navigationBarTitleDisplayMode(.inline)
+            .houseSheet("Choose your seat")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Confirm") { dismiss() }
                         .disabled(selected.isEmpty)
                 }
             }
-            .sensoryFeedback(.selection, trigger: selected)
+            .onChange(of: selected) { Feel.shared.click() }
         }
         .onAppear {
             var t = layout.takenSeats(seed: seed)
@@ -803,12 +859,12 @@ private struct SeatMapSheet: View {
     private var summary: some View {
         VStack(spacing: 4) {
             Text(plane.name)
-                .font(.headline)
+                .font(.system(.headline, design: .serif, weight: .bold))
             Text(layout.note)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
             Text(selectionTitle)
-                .font(.system(.title2, design: .rounded, weight: .bold))
+                .font(.system(.title2, design: .serif, weight: .bold))
                 .foregroundStyle(plane.tint.legible)
                 .padding(.top, 4)
         }
@@ -819,8 +875,8 @@ private struct SeatMapSheet: View {
         HStack(spacing: 14) {
             SeatLegendItem(color: plane.tint.opacity(0.18), stroke: plane.tint.opacity(0.6), title: "Free")
             SeatLegendItem(color: plane.tint.strongFill, stroke: plane.tint.strongFill, title: "Yours")
-            SeatLegendItem(color: Color.gray.opacity(0.35), stroke: .clear, title: "Taken")
-            SeatLegendItem(color: Color.green.opacity(0.18), stroke: .clear, title: "Exit row")
+            SeatLegendItem(color: Palette.inkSoft.opacity(0.3), stroke: .clear, title: "Taken")
+            SeatLegendItem(color: Palette.greenText.opacity(0.18), stroke: .clear, title: "Exit row")
         }
         .font(.caption)
         .padding(.horizontal)
@@ -835,7 +891,7 @@ private struct SeatMapSheet: View {
         return VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 SeatCabinNoseShape()
-                    .fill(Color.primary.opacity(0.07))
+                    .fill(Palette.camel.opacity(0.2))
                 VStack(spacing: 4) {
                     Image(systemName: "steeringwheel")
                         .font(.caption)
@@ -843,7 +899,7 @@ private struct SeatMapSheet: View {
                         .font(.caption2.weight(.bold))
                         .tracking(1)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
                 .padding(.bottom, 10)
             }
             .frame(width: bodyWidth, height: max(70, bodyWidth * 0.38))
@@ -861,7 +917,7 @@ private struct SeatMapSheet: View {
             .frame(width: bodyWidth)
             .background(
                 UnevenRoundedRectangle(bottomLeadingRadius: 36, bottomTrailingRadius: 36)
-                    .fill(Color.primary.opacity(0.07))
+                    .fill(Palette.camel.opacity(0.2))
             )
         }
     }
@@ -874,7 +930,7 @@ private struct SeatMapSheet: View {
                     ForEach(block, id: \.self) { letter in
                         Text(letter)
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.inkSoft)
                             .frame(width: seatSize)
                     }
                 }
@@ -896,13 +952,13 @@ private struct SeatMapSheet: View {
                         .labelStyle(SeatTrailingIconLabelStyle())
                 }
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(Color.green.legible)
+                .foregroundStyle(Palette.greenText)
                 .accessibilityHidden(true)
             }
             HStack(spacing: 0) {
                 Text("\(row)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.inkSoft)
                     .frame(width: rowLabelWidth, alignment: .leading)
                 ForEach(Array(layout.blocks.enumerated()), id: \.offset) { index, block in
                     HStack(spacing: seatSpacing) {
@@ -919,7 +975,7 @@ private struct SeatMapSheet: View {
         .padding(.vertical, isExit ? 4 : 0)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isExit ? Color.green.opacity(0.14) : Color.clear)
+                .fill(isExit ? Palette.greenText.opacity(0.14) : Color.clear)
                 .padding(.horizontal, -6)
         )
     }
@@ -929,7 +985,7 @@ private struct SeatMapSheet: View {
         let isSelected = seat == selected
         let isWindow = layout.isWindow(letter)
         let isLeftWindow = isWindow && letter == layout.blocks.first?.first
-        let fill: Color = isSelected ? plane.tint.strongFill : (isTaken ? Color.gray.opacity(0.35) : plane.tint.opacity(0.18))
+        let fill: Color = isSelected ? plane.tint.strongFill : (isTaken ? Palette.inkSoft.opacity(0.3) : plane.tint.opacity(0.18))
         let stroke: Color = isSelected ? plane.tint.strongFill : (isTaken ? Color.clear : plane.tint.opacity(0.6))
 
         var description = "Seat \(seat)"
@@ -950,10 +1006,10 @@ private struct SeatMapSheet: View {
                 if isTaken {
                     Image(systemName: "person.fill")
                         .font(.system(size: size * 0.38))
-                        .foregroundStyle(Color.gray)
+                        .foregroundStyle(Palette.inkSoft)
                 } else {
                     Text(letter)
-                        .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
+                        .font(.system(size: size * 0.38, weight: .bold, design: .serif))
                         .foregroundStyle(isSelected ? Color.white : plane.tint.legible)
                 }
             }
@@ -961,7 +1017,7 @@ private struct SeatMapSheet: View {
             .overlay(alignment: isLeftWindow ? .leading : .trailing) {
                 if isWindow {
                     Capsule()
-                        .fill(Color.cyan.opacity(0.8))
+                        .fill(Palette.brass)
                         .frame(width: 3, height: size * 0.5)
                         .offset(x: isLeftWindow ? -5 : 5)
                 }
@@ -987,7 +1043,7 @@ private struct SeatLegendItem: View {
                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(stroke, lineWidth: 1))
                 .frame(width: 14, height: 14)
             Text(title)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
         }
     }
 }

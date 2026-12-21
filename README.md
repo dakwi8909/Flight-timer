@@ -15,8 +15,7 @@ as a live timer.
 - **Focus flights**: tap **Book flight** to get a boarding pass with your name, flight
   number, gate and seat (pick your own seat on a seat map), then tap **Board**. While you fly,
   a focus screen shows the countdown, arrival time and phase. You hear a cabin sound that
-  follows the flight (engines spool up on takeoff, quieter in cruise) and crew announcements
-  for boarding, takeoff, descent and arrival. Leaving the app counts as an interruption and
+  follows the flight (engines spool up on takeoff, quieter in cruise), with a soft seatbelt chime and no voices. Leaving the app counts as an interruption and
   sends a "please return to your seat" reminder. You can end a flight early.
 - **App blocking**: choose apps and websites to block during a flight (Screen Time). See the
   note under *Running it*.
@@ -91,7 +90,8 @@ to the app target, and run it on a device.
 | `Booking.swift` | Booking and logbook entry data, settings keys |
 | `BoardingPass.swift` | Boarding pass and seat map |
 | `FocusSession.swift` | Focus flight session, the in-flight focus screen and settings |
-| `CabinAudio.swift` | Generated cabin sound, chimes and spoken crew announcements |
+| `CabinAudio.swift` | Generated cabin sound and chimes |
+| `Feel.swift` | Vibration and generated sounds for tearing the ticket, picking a seat and the arrival stamp |
 | `AppBlocker.swift` | Screen Time app blocking |
 | `Logbook.swift` | Saved flights, stats, streak and the arrival summary |
 | `FlightScene.swift` | The live 3D cam, its cameras, and the plane turntable |

@@ -235,12 +235,11 @@ struct TimerSuggestionsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                durationSection
-                sizeSection
-                resultsSection
+                durationSection.listRowBackground(Palette.card)
+                sizeSection.listRowBackground(Palette.card)
+                resultsSection.listRowBackground(Palette.card)
             }
-            .navigationTitle("Timer suggestions")
-            .navigationBarTitleDisplayMode(.inline)
+            .houseSheet("Timer suggestions")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
@@ -263,16 +262,16 @@ struct TimerSuggestionsSheet: View {
                     .font(.headline)
                 Text(model.origin.name)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.inkSoft)
                     .lineLimit(1)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("I have")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.inkSoft)
                 Text(SuggestionFormat.duration(targetSeconds))
-                    .font(.system(size: 50, weight: .bold, design: .rounded))
+                    .font(.system(size: 50, weight: .bold, design: .serif))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .monospacedDigit()
@@ -290,9 +289,9 @@ struct TimerSuggestionsSheet: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(m == minutes ? model.plane.tint.strongFill : Color.primary.opacity(0.07),
+                                .background(m == minutes ? Palette.green : Palette.camel.opacity(0.18),
                                             in: Capsule())
-                                .foregroundStyle(m == minutes ? Color.white : Color.primary)
+                                .foregroundStyle(m == minutes ? Palette.cream : Palette.ink)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -320,16 +319,16 @@ struct TimerSuggestionsSheet: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .frame(maxWidth: .infinity)
-                            .background(on ? size.color.opacity(0.18) : Color.primary.opacity(0.07),
+                            .background(on ? size.houseColor.opacity(0.14) : Palette.camel.opacity(0.1),
                                         in: Capsule())
-                            .foregroundStyle(on ? size.color.legible : Color.secondary)
+                            .foregroundStyle(on ? size.houseColor : Palette.inkSoft)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         } header: {
-            Text("Airports")
+            SectionTitle("Airports")
         }
     }
 
@@ -338,7 +337,7 @@ struct TimerSuggestionsSheet: View {
             if !store.isLoaded {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("Loading airports…").foregroundStyle(.secondary)
+                    Text("Loading airports…").foregroundStyle(Palette.inkSoft)
                 }
             } else if targetSeconds < shortest {
                 tooShortView
@@ -347,7 +346,7 @@ struct TimerSuggestionsSheet: View {
             } else if results.isEmpty && (isComputing || !hasComputed) {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("Finding airports…").foregroundStyle(.secondary)
+                    Text("Finding airports…").foregroundStyle(Palette.inkSoft)
                 }
             } else if results.isEmpty {
                 nothingFoundView
@@ -356,7 +355,7 @@ struct TimerSuggestionsSheet: View {
                     Label("Few large or medium airports are that far away, so small airfields are included.",
                           systemImage: "info.circle")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.inkSoft)
                 }
                 ForEach(results) { suggestion in
                     Button {
@@ -371,13 +370,14 @@ struct TimerSuggestionsSheet: View {
             }
         } header: {
             HStack(spacing: 6) {
-                Text("Fly about \(SuggestionFormat.duration(targetSeconds))")
+                SectionTitle("Fly about \(SuggestionFormat.duration(targetSeconds))")
                 if isComputing && !results.isEmpty {
                     ProgressView().controlSize(.mini)
                 }
             }
         } footer: {
             Text("Times include 30 s taxi each way, takeoff, climb, cruise, descent and landing.")
+                .foregroundStyle(Palette.inkSoft)
         }
     }
 
@@ -389,9 +389,7 @@ struct TimerSuggestionsSheet: View {
             Text("Even the shortest hop in a \(model.plane.name) takes about \(SuggestionFormat.clock(shortest)) — 30 s of taxi at each end plus the takeoff and landing.")
         } actions: {
             Button("Use \(minimumMinutes) min") { minutes = max(1, minimumMinutes) }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(model.plane.tint.strongFill)
+                .buttonStyle(PrimaryButtonStyle())
         }
     }
 
@@ -513,9 +511,9 @@ private struct SuggestionRowView: View {
 
     private var differenceColor: Color {
         let d = abs(difference)
-        if d <= 60 { return Color.green.legible }
-        if d <= 180 { return Color.orange.legible }
-        return .secondary
+        if d <= 60 { return Palette.greenText }
+        if d <= 180 { return Palette.brassText }
+        return Palette.inkSoft
     }
 
     private var place: String {
@@ -535,7 +533,7 @@ private struct SuggestionRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(airport.code)
-                        .font(.headline.monospaced())
+                        .font(.system(.headline, design: .serif, weight: .bold))
                     AirportSizeBadge(size: airport.size)
                 }
                 Text(airport.name)
@@ -543,7 +541,7 @@ private struct SuggestionRowView: View {
                     .lineLimit(1)
                 Text(place)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.inkSoft)
                     .lineLimit(1)
             }
 
@@ -559,7 +557,7 @@ private struct SuggestionRowView: View {
                     .foregroundStyle(differenceColor)
                 Text("\(Int(suggestion.distanceKm.rounded()).formatted()) km")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.inkSoft)
                     .monospacedDigit()
             }
             .layoutPriority(1)

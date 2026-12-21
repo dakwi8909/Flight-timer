@@ -39,7 +39,6 @@ final class FocusSession {
 
         let audio = CabinAudio.shared
         audio.soundOn = setting(SettingsKey.cabinSound)
-        audio.announcementsOn = setting(SettingsKey.announcements)
         audio.beginFlight(booking)
 
         if setting(SettingsKey.blockApps) { blocker.startBlocking() }
@@ -54,7 +53,6 @@ final class FocusSession {
             lastAudioUpdate = now
             let audio = CabinAudio.shared
             audio.soundOn = setting(SettingsKey.cabinSound)
-            audio.announcementsOn = setting(SettingsKey.announcements)
             let s = model.state
             audio.update(phase: s.phase, speedKmh: s.speedKmh, altitudeFraction: altitudeFraction)
         }
@@ -76,7 +74,7 @@ final class FocusSession {
         let entry = LogEntry(booking: booking, startedAt: startedAt ?? booking.departure, endedAt: Date(),
                              flownSeconds: flown, completed: completed, distractions: distractions)
         logbook.record(entry)
-        CabinAudio.shared.endFlight(booking, completed: completed)
+        CabinAudio.shared.endFlight()
         blocker.stopBlocking()
         UIApplication.shared.isIdleTimerDisabled = false
         cancelReminder()
@@ -181,13 +179,14 @@ struct FocusHUD: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(session.booking?.flightNumber ?? "")
-                .font(.subheadline.weight(.bold).monospaced())
+                .font(.system(.subheadline, design: .serif, weight: .bold))
+                .foregroundStyle(Palette.cream)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(tint.strongFill, in: Capsule())
             Text(model.plane.name)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
                 .lineLimit(1)
             Spacer()
             if let seat = session.booking?.seat, !seat.isEmpty {
@@ -202,14 +201,14 @@ struct FocusHUD: View {
             Text("TIME TO GATE")
                 .font(.caption2.weight(.bold))
                 .tracking(1.5)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
             Text(Format.clock(model.remainingSeconds))
-                .font(.system(size: isRoomy ? 72 : 50, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: isRoomy ? 72 : 50, weight: .bold, design: .serif).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text("\(model.destination.place) at \(arrivalTime)")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -218,7 +217,7 @@ struct FocusHUD: View {
     private func instruments(_ state: FlightProfile.State) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(stageText(state.phase), systemImage: state.phase.symbol)
-                .font(.headline)
+                .font(.system(.headline, design: .serif, weight: .bold))
                 .foregroundStyle(tint.legible)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -245,11 +244,12 @@ struct FocusHUD: View {
     private var gearLights: some View {
         let fixed = Aircraft3D.hasFixedGear(model.plane)
         let gear = fixed ? 1 : model.gearAmount
-        let color: Color = gear >= 1 ? .green : (gear > 0 ? .orange : .white.opacity(0.18))
+        let color: Color = gear >= 1 ? Color(red: 0.45, green: 0.80, blue: 0.55)
+            : (gear > 0 ? Color(red: 0.93, green: 0.68, blue: 0.32) : Palette.cream.opacity(0.18))
         return VStack(alignment: .leading, spacing: 4) {
             Text("Gear")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { _ in
                     Circle().fill(color).frame(width: 11, height: 11)
@@ -268,17 +268,17 @@ struct FocusHUD: View {
     private var focusStatus: some View {
         HStack(spacing: 8) {
             Image(systemName: blocker.isShielding ? "lock.shield.fill" : "moon.fill")
-                .foregroundStyle(blocker.isShielding ? .green : .secondary)
+                .foregroundStyle(blocker.isShielding ? Palette.greenText : Palette.inkSoft)
             Text(blocker.isShielding ? "Distracting apps are blocked" : "Stay in the app to keep focusing")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.inkSoft)
                 .lineLimit(2)
             Spacer(minLength: 4)
             if session.distractions > 0 {
                 Label("\(session.distractions)", systemImage: "bell.badge.fill")
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .accessibilityLabel(session.distractions == 1 ? "1 interruption" : "\(session.distractions) interruptions")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Palette.brassText)
             }
         }
     }
@@ -292,9 +292,7 @@ struct FocusHUD: View {
                 .lineLimit(1)
                 .frame(maxWidth: isSidebar ? .infinity : nil)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(isSidebar ? .large : .regular)
+        .buttonStyle(QuietButtonStyle(color: Palette.burgundyText))
         .confirmationDialog("End this flight early?", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("End flight", role: .destructive) { onEnd() }
             Button("Keep flying", role: .cancel) {}
@@ -313,22 +311,22 @@ struct FlightTrack: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(from).font(.headline.monospaced())
+            Text(from).font(.system(.headline, design: .serif, weight: .bold))
             GeometryReader { geo in
                 let x = geo.size.width * min(1, max(0, progress))
                 let y = geo.size.height / 2
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.18)).frame(height: 4)
+                    Capsule().fill(Palette.cream.opacity(0.2)).frame(height: 4)
                     Capsule().fill(tint).frame(width: max(4, x), height: 4)
                     Image(systemName: "airplane")
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Palette.cream)
                         .shadow(color: tint, radius: 6)
                         .position(x: min(max(x, 9), max(9, geo.size.width - 9)), y: y)
                 }
             }
             .frame(height: 24)
-            Text(to).font(.headline.monospaced())
+            Text(to).font(.system(.headline, design: .serif, weight: .bold))
         }
         .lineLimit(1)
         .accessibilityElement()
@@ -371,13 +369,14 @@ struct PhaseSteps: View {
                     Image(systemName: i < current ? "checkmark" : step.symbol)
                         .font(.footnote.weight(.bold))
                         .frame(width: 34, height: 34)
-                        .background(i == current ? tint : Color.white.opacity(i < current ? 0.2 : 0.07), in: Circle())
+                        .background(i == current ? tint : Palette.cream.opacity(i < current ? 0.2 : 0.07), in: Circle())
+                        .overlay { Circle().strokeBorder(i == current ? Palette.brass : Color.clear, lineWidth: 1) }
                     Text(step.name)
                         .font(.caption2.weight(i == current ? .bold : .regular))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
-                .foregroundStyle(i <= current ? .primary : .secondary)
+                .foregroundStyle(i <= current ? Palette.ink : Palette.inkSoft)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -395,7 +394,6 @@ struct FocusSettingsSheet: View {
 
     @AppStorage(SettingsKey.passengerName) private var passengerName = ""
     @AppStorage(SettingsKey.cabinSound) private var cabinSound = true
-    @AppStorage(SettingsKey.announcements) private var announcements = true
     @AppStorage(SettingsKey.keepScreenAwake) private var keepAwake = true
     @AppStorage(SettingsKey.blockApps) private var blockApps = true
 
@@ -410,20 +408,22 @@ struct FocusSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Passenger") {
+                Section(header: SectionTitle("Passenger")) {
                     TextField("Your name for the boarding pass", text: $passengerName)
                         .textContentType(.name)
                 }
+                .listRowBackground(Palette.card)
 
                 Section {
                     Toggle(isOn: $cabinSound) { Label("Cabin sound", systemImage: "speaker.wave.2.fill") }
-                    Toggle(isOn: $announcements) { Label("Captain announcements", systemImage: "megaphone.fill") }
                     Toggle(isOn: $keepAwake) { Label("Keep screen on during flights", systemImage: "sun.max.fill") }
                 } header: {
-                    Text("In flight")
+                    SectionTitle("In flight")
                 } footer: {
                     Text("Cabin sound is a soft engine hum with seatbelt chimes. It mixes with your own music.")
+                        .foregroundStyle(Palette.inkSoft)
                 }
+                .listRowBackground(Palette.card)
 
                 Section {
                     Toggle(isOn: $blockApps) { Label("Block apps during flights", systemImage: "lock.shield.fill") }
@@ -450,19 +450,19 @@ struct FocusSettingsSheet: View {
                         }
                     case .denied:
                         Label("Screen Time access isn't available", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(Color.orange.legible)
+                            .foregroundStyle(Palette.burgundyText)
                         Button("Try again") {
                             Task { await blocker.requestAuthorization() }
                         }
                     }
                 } header: {
-                    Text("App blocking")
+                    SectionTitle("App blocking")
                 } footer: {
-                    Text(blockingFooter)
+                    Text(blockingFooter).foregroundStyle(Palette.inkSoft)
                 }
+                .listRowBackground(Palette.card)
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .houseSheet("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

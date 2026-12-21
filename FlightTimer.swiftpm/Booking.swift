@@ -1,7 +1,7 @@
 import Foundation
 
 /// A booked flight: everything printed on the boarding pass.
-/// Shared by the boarding pass, the focus session, the cabin announcements and the logbook.
+/// Shared by the boarding pass, the focus session, the logbook.
 struct Booking: Identifiable, Codable, Equatable {
     var id = UUID()
     /// e.g. "FT 482".
@@ -69,7 +69,6 @@ struct LogEntry: Identifiable, Codable, Equatable {
 enum SettingsKey {
     static let passengerName = "passengerName"
     static let cabinSound = "cabinSoundOn"
-    static let announcements = "announcementsOn"
     static let keepScreenAwake = "keepScreenAwake"
     static let blockApps = "blockAppsOn"
 }
