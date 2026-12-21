@@ -11,7 +11,7 @@ struct ContentView: View {
     @State private var mapDistance: Double = 10_000_000
     @State private var followPlane = false
     @State private var mapPitch: Double = 0
-    @State private var mapLook: MapLook = .satellite
+    @AppStorage("mapLook") private var mapLook: MapLook = .satellite
     // Focus flights.
     @State private var session = FocusSession()
     @State private var logbook = Logbook()
@@ -24,12 +24,14 @@ struct ContentView: View {
 
     enum MapLook: String, CaseIterable, Identifiable {
         case satellite = "Satellite"
+        case satelliteClean = "Satellite, no labels"
         case standard = "Map"
         case standard3D = "3D map"
         var id: String { rawValue }
         var symbol: String {
             switch self {
             case .satellite: "globe.americas.fill"
+            case .satelliteClean: "globe.americas"
             case .standard: "map"
             case .standard3D: "view.3d"
             }
@@ -37,10 +39,12 @@ struct ContentView: View {
         var style: MapStyle {
             switch self {
             case .satellite: .hybrid(elevation: .flat, pointsOfInterest: .excludingAll)
+            case .satelliteClean: .imagery(elevation: .flat)
             case .standard: .standard(elevation: .flat, pointsOfInterest: .excludingAll)
             case .standard3D: .standard(elevation: .realistic)
             }
         }
+        var showsText: Bool { self != .satelliteClean }
     }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -165,9 +169,9 @@ struct ContentView: View {
                 }
             }
 
-            Marker(model.origin.code, systemImage: "airplane.departure", coordinate: model.origin.coordinate)
+            Marker(mapLook.showsText ? model.origin.code : "", systemImage: "airplane.departure", coordinate: model.origin.coordinate)
                 .tint(.green)
-            Marker(model.destination.code, systemImage: "airplane.arrival", coordinate: model.destination.coordinate)
+            Marker(mapLook.showsText ? model.destination.code : "", systemImage: "airplane.arrival", coordinate: model.destination.coordinate)
                 .tint(.red)
 
             if model.isValidRoute {
@@ -198,7 +202,7 @@ struct ContentView: View {
         .mapStyle(mapLook.style)
         .mapControls {
             MapCompass()
-            MapScaleView()
+            if mapLook.showsText { MapScaleView() }
         }
         .onMapCameraChange(frequency: .continuous) { context in
             mapHeading = context.camera.heading
