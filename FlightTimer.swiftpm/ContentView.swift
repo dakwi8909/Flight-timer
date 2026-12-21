@@ -8,12 +8,18 @@ struct ContentView: View {
     @State private var mapHeading: Double = 0
     @State private var followPlane = false
     @State private var satellite = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// iPad (and iPhone in landscape) gets a side panel so the map keeps its height.
+    private var useSidebar: Bool {
+        horizontalSizeClass == .regular || verticalSizeClass == .compact
+    }
 
     private let ticker = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        map
-            .safeAreaInset(edge: .bottom) { ControlPanel(model: model) }
+        layout
             .overlay(alignment: .topTrailing) { mapButtons }
             .overlay(alignment: .top) { landedBanner }
             .onReceive(ticker) { now in
@@ -23,6 +29,24 @@ struct ContentView: View {
             .onChange(of: model.origin) { fitRoute() }
             .onChange(of: model.destination) { fitRoute() }
             .onAppear { FlightModel.requestNotificationPermission() }
+    }
+
+    // MARK: Layout
+
+    @ViewBuilder
+    private var layout: some View {
+        if useSidebar {
+            map.safeAreaInset(edge: .leading, spacing: 0) {
+                ScrollView {
+                    ControlPanel(model: model, isSidebar: true)
+                        .padding(.vertical, 10)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: horizontalSizeClass == .regular ? 400 : 360)
+            }
+        } else {
+            map.safeAreaInset(edge: .bottom) { ControlPanel(model: model) }
+        }
     }
 
     // MARK: Map
@@ -139,6 +163,7 @@ struct PlaneIcon: View {
 
 struct ControlPanel: View {
     @Bindable var model: FlightModel
+    var isSidebar = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -149,9 +174,10 @@ struct ControlPanel: View {
                 .tint(model.plane.tint)
             controls
         }
-        .padding(16)
+        .padding(isSidebar ? 20 : 16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-        .padding(.horizontal, 10)
+        .shadow(color: .black.opacity(isSidebar ? 0.15 : 0), radius: 10)
+        .padding(.horizontal, isSidebar ? 14 : 10)
         .padding(.bottom, 4)
     }
 
@@ -194,44 +220,62 @@ struct ControlPanel: View {
         .foregroundStyle(.primary)
     }
 
+    @ViewBuilder
     private var planePicker: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Plane.all) { plane in
-                        let selected = plane == model.plane
-                        Button {
-                            withAnimation { model.plane = plane }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "airplane")
-                                        .foregroundStyle(plane.tint)
-                                    Text(plane.name)
-                                        .font(.subheadline.weight(.semibold))
-                                }
-                                Text("\(plane.kind) · \(Int(plane.cruiseKmh)) km/h")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(selected ? plane.tint.opacity(0.25) : Color.secondary.opacity(0.1))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(selected ? plane.tint : .clear, lineWidth: 2)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .id(plane.id)
-                    }
+        if isSidebar {
+            // iPad: every plane visible at once.
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                      spacing: 8) {
+                ForEach(Plane.all) { plane in
+                    planeCard(plane)
                 }
             }
-            .onAppear { proxy.scrollTo(model.plane.id, anchor: .center) }
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Plane.all) { plane in
+                            planeCard(plane).id(plane.id)
+                        }
+                    }
+                }
+                .onAppear { proxy.scrollTo(model.plane.id, anchor: .center) }
+            }
         }
+    }
+
+    private func planeCard(_ plane: Plane) -> some View {
+        let selected = plane == model.plane
+        return Button {
+            withAnimation { model.plane = plane }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: "airplane")
+                        .foregroundStyle(plane.tint)
+                    Text(plane.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Text("\(plane.kind) · \(Int(plane.cruiseKmh)) km/h")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: isSidebar ? .infinity : nil, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(selected ? plane.tint.opacity(0.25) : Color.secondary.opacity(0.1))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(selected ? plane.tint : .clear, lineWidth: 2)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var stats: some View {

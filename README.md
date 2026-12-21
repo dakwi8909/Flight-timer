@@ -13,6 +13,9 @@ as a live timer.
 - **Timer speed**: real time (a 7-hour flight takes 7 hours) or sped up 10×, 60×, 600× or 3600×.
 - **Landing notification** when the flight arrives, even if the app is in the background.
 - Follow mode keeps the camera on the plane.
+- **iPad layout**: on iPad (and iPhone in landscape) the controls move to a side panel so
+  the map uses the full height, and every plane is shown at once in a grid. In Split View or
+  Slide Over it switches back to the compact iPhone layout automatically.
 
 Flight time = great-circle distance ÷ the plane's typical cruise speed + about 30 minutes
 for taxi, takeoff and landing.
