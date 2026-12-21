@@ -15,6 +15,11 @@ as a live timer.
   mid-flight and the plane stays where it is while the time left is recalculated.
   You also get a warning if the route is beyond that plane's range.
 - **Real time**: the timer runs at real speed, so a 7-hour flight takes 7 hours.
+- **Real runways**: the plane taxis to the end of a real runway, takes off along it, climbs
+  straight out, then makes a smooth turn towards the destination. Near the end it turns onto a
+  long final approach lined up with a real runway, touches down on it and rolls out. It picks the
+  runway that best fits the direction of flight. Runway data covers about 29,500 airports; at
+  airports without it the plane takes off and lands in the direction of the route.
 - **Realistic flight**: 30 seconds of taxi to the runway, a takeoff run that speeds up to
   lift-off speed, a climb to cruising height, cruise, descent, a landing run that slows down,
   and 30 seconds of taxi to the gate. Each plane uses its own takeoff speed, climb time,
@@ -43,12 +48,13 @@ Requires iOS/iPadOS 17 or later. No API key is needed — MapKit is built in.
 | --- | --- |
 | `ContentView.swift` | The map, plane, route lines and control panel |
 | `FlightModel.swift` | Timer, flight progress, flight-time maths, landing notification |
+| `FlightPath.swift` | The track: taxi, runway, departure turn, great circle, approach turn, final, landing |
 | `FlightProfile.swift` | Taxi, takeoff, climb, cruise, descent and landing over time |
 | `Geo.swift` | Great-circle distance, position and heading |
 | `Data.swift` | Airport loading and search, and the plane list |
 | `AircraftView.swift` | Top-down 2D drawing of each aircraft |
-| `Resources/airports.tsv` | Every large, medium and small airport (built by `tools/build_airports.py`) |
+| `Resources/airports.tsv` | Every large, medium and small airport with its runways (built by `tools/build_airports.py`) |
 
 Airport data comes from [OurAirports](https://ourairports.com/data/) (public domain). To refresh it,
-download `airports.csv` from https://github.com/davidmegginson/ourairports-data and run
-`python3 tools/build_airports.py airports.csv FlightTimer.swiftpm/Resources/airports.tsv`.
+download `airports.csv` and `runways.csv` from https://github.com/davidmegginson/ourairports-data and run
+`python3 tools/build_airports.py airports.csv runways.csv FlightTimer.swiftpm/Resources/airports.tsv`.

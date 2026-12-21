@@ -34,7 +34,11 @@ struct ContentView: View {
                 // Follow the plane from pushback so you can watch the taxi and takeoff.
                 if running && model.elapsed < 1 { followPlane = true }
             }
-            .task { await airports.load() }
+            .task {
+                await airports.load()
+                // The starting airports get their runways once the full list is in.
+                model.refreshAirports(from: airports)
+            }
     }
 
     // MARK: Layout
@@ -72,15 +76,14 @@ struct ContentView: View {
     private var map: some View {
         Map(position: $cameraPosition) {
             if model.isValidRoute {
-                // Planned great-circle route.
-                MapPolyline(coordinates: [model.origin.coordinate, model.destination.coordinate],
-                            contourStyle: .geodesic)
+                // Planned track: runway, turns, great circle, final approach.
+                MapPolyline(coordinates: model.path.points, contourStyle: .geodesic)
                     .stroke(.white.opacity(0.85),
                             style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 6]))
 
                 // Part already flown.
                 if model.progress > 0 {
-                    MapPolyline(coordinates: [model.origin.coordinate, model.planeCoordinate],
+                    MapPolyline(coordinates: model.path.points(upToKm: model.pathDistanceKm),
                                 contourStyle: .geodesic)
                         .stroke(model.plane.tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 }
@@ -361,10 +364,18 @@ struct ControlPanel: View {
                 .font(.title3)
                 .foregroundStyle(model.plane.tint)
                 .frame(width: 28)
-            Text(state.phase.rawValue)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(state.phase.rawValue)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let runway = runwayText(for: state.phase) {
+                    Text(runway)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 1) {
                 Text(Format.altitude(state.altitudeM))
@@ -376,6 +387,17 @@ struct ControlPanel: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(model.plane.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func runwayText(for phase: FlightPhase) -> String? {
+        switch phase {
+        case .atGate, .taxiOut, .takeoff, .climb:
+            model.path.departureRunway.map { "\(model.origin.code) runway \($0)" }
+        case .descent, .landing, .taxiIn, .arrived:
+            model.path.arrivalRunway.map { "\(model.destination.code) runway \($0)" }
+        case .cruise:
+            nil
+        }
     }
 
     private func stat(_ label: String, _ value: String, big: Bool = false) -> some View {

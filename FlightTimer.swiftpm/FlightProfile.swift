@@ -49,7 +49,6 @@ enum FlightPhase: String {
 /// landing roll and taxi in. Speeds change smoothly between phases.
 struct FlightProfile {
     static let taxiSeconds = 30.0
-    static let taxiKmh = 25.0
 
     struct Segment {
         let phase: FlightPhase
@@ -69,6 +68,8 @@ struct FlightProfile {
         let phase: FlightPhase
         /// Fraction of the route covered, 0...1.
         let fraction: Double
+        /// Distance travelled along the path, km.
+        let distanceKm: Double
         let speedKmh: Double
         let altitudeM: Double
     }
@@ -78,20 +79,23 @@ struct FlightProfile {
     let totalDistanceKm: Double
     let cruiseAltitudeM: Double
 
-    init(performance p: Performance, cruiseKmh: Double, distanceKm routeKm: Double) {
+    /// - Parameters:
+    ///   - pathKm: total length of the gate-to-gate path.
+    ///   - taxiOutKm / taxiInKm: taxi distances at each end (each takes 30 seconds).
+    init(performance p: Performance, cruiseKmh: Double, pathKm: Double, taxiOutKm: Double, taxiInKm: Double) {
         let kms = { (kmh: Double) in kmh / 3600 }
-        let taxi = kms(Self.taxiKmh)
         let vr = kms(p.takeoffKmh), vc = kms(cruiseKmh), va = kms(p.approachKmh)
+        let taxiOut = taxiOutKm / Self.taxiSeconds
+        let taxiIn = taxiInKm / Self.taxiSeconds
 
-        let taxiDist = taxi * Self.taxiSeconds
-        let rollDist = (taxi + vr) / 2 * p.takeoffRollSeconds
-        let landDist = (va + taxi) / 2 * p.landingRollSeconds
+        let rollDist = p.takeoffRollKm
+        let landDist = p.landingRollKm
         let climbSec = p.climbMinutes * 60, descentSec = p.descentMinutes * 60
         let climbDist = (vr + vc) / 2 * climbSec
         let descentDist = (vc + va) / 2 * descentSec
 
         // Short hops don't reach full cruising height: shorten climb and descent to fit.
-        let available = routeKm - 2 * taxiDist - rollDist - landDist
+        let available = pathKm - taxiOutKm - taxiInKm - rollDist - landDist
         let k: Double
         if available <= 0 { k = 0 }
         else if available < climbDist + descentDist { k = available / (climbDist + descentDist) }
@@ -110,13 +114,13 @@ struct FlightProfile {
             t += duration
             d += s.distance
         }
-        add(.taxiOut, Self.taxiSeconds, taxi, taxi, 0, 0)
-        add(.takeoff, p.takeoffRollSeconds, taxi, vr, 0, 0)
+        add(.taxiOut, Self.taxiSeconds, taxiOut, taxiOut, 0, 0)
+        add(.takeoff, p.takeoffRollSeconds, 0, vr, 0, 0)           // from standstill on the runway
         add(.climb, climbSec * k, vr, vc, 0, peak)
         add(.cruise, cruiseSec, vc, vc, peak, peak)
-        add(.descent, descentSec * k, vc, va, peak, 0)
-        add(.landing, p.landingRollSeconds, va, taxi, 0, 0)
-        add(.taxiIn, Self.taxiSeconds, taxi, taxi, 0, 0)
+        add(.descent, descentSec * k, vc, va, peak, 0)              // ends touching down on the threshold
+        add(.landing, p.landingRollSeconds, va, 0, 0, 0)
+        add(.taxiIn, Self.taxiSeconds, taxiIn, taxiIn, 0, 0)
 
         segments = list
         totalSeconds = t
@@ -126,10 +130,10 @@ struct FlightProfile {
 
     func state(at time: Double) -> State {
         if time <= 0 {
-            return State(phase: .atGate, fraction: 0, speedKmh: 0, altitudeM: 0)
+            return State(phase: .atGate, fraction: 0, distanceKm: 0, speedKmh: 0, altitudeM: 0)
         }
         guard let seg = segments.last(where: { $0.start <= time }), time < totalSeconds else {
-            return State(phase: .arrived, fraction: 1, speedKmh: 0, altitudeM: 0)
+            return State(phase: .arrived, fraction: 1, distanceKm: totalDistanceKm, speedKmh: 0, altitudeM: 0)
         }
         let τ = time - seg.start
         let distance = seg.startDistance + seg.v0 * τ + 0.5 * seg.acceleration * τ * τ
@@ -137,6 +141,7 @@ struct FlightProfile {
         let altitude = seg.alt0 + (seg.alt1 - seg.alt0) * (τ / seg.duration)
         return State(phase: seg.phase,
                      fraction: min(1, max(0, distance / totalDistanceKm)),
+                     distanceKm: distance,
                      speedKmh: speed * 3600,
                      altitudeM: altitude)
     }

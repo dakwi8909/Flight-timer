@@ -37,6 +37,7 @@ struct Airport: Identifiable, Hashable {
     let longitude: Double
     /// Lower-cased text used for searching.
     let searchKey: String
+    let runways: [Runway]
 
     var id: String { ident }
     var coordinate: CLLocationCoordinate2D {
@@ -49,7 +50,7 @@ struct Airport: Identifiable, Hashable {
     func hash(into h: inout Hasher) { h.combine(ident) }
 
     init(ident: String, code: String, name: String, city: String, country: String,
-         size: Size, latitude: Double, longitude: Double) {
+         size: Size, latitude: Double, longitude: Double, runways: [Runway] = []) {
         self.ident = ident
         self.code = code
         self.name = name
@@ -58,6 +59,7 @@ struct Airport: Identifiable, Hashable {
         self.size = size
         self.latitude = latitude
         self.longitude = longitude
+        self.runways = runways
         self.searchKey = Airport.fold("\(code) \(ident) \(name) \(city) \(country) \(Airport.countryName(country))")
     }
 
@@ -130,14 +132,19 @@ final class AirportStore {
         result.reserveCapacity(50_000)
         for line in text.split(separator: "\n") {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false)
-            guard f.count == 8,
+            guard f.count >= 8,
                   let size = Airport.Size(rawValue: String(f[0])),
                   let lat = Double(f[6]), let lon = Double(f[7]) else { continue }
             result.append(Airport(ident: String(f[2]), code: String(f[1]), name: String(f[3]),
                                   city: String(f[4]), country: String(f[5]), size: size,
-                                  latitude: lat, longitude: lon))
+                                  latitude: lat, longitude: lon,
+                                  runways: f.count > 8 ? Runway.parseList(f[8]) : []))
         }
         return result // already sorted: large, then medium, then small; by name
+    }
+
+    func airport(ident: String) -> Airport? {
+        airports.first { $0.ident == ident }
     }
 
     /// Exact code matches first, then anything whose name, city, country or code contains the text.
@@ -164,6 +171,60 @@ final class AirportStore {
     func count(size: Airport.Size?) -> Int {
         guard let size else { return airports.count }
         return airports.reduce(0) { $0 + ($1.size == size ? 1 : 0) }
+    }
+}
+
+// MARK: - Runways
+
+struct Runway: Hashable {
+    let lengthM: Double
+    /// Threshold at the "A" end; taking off from A heads towards B.
+    let latA, lonA, latB, lonB: Double
+    let identA, identB: String
+
+    var a: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latA, longitude: lonA) }
+    var b: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latB, longitude: lonB) }
+
+    /// The runway used in one direction: start at `threshold`, roll towards `end`.
+    struct Direction {
+        let ident: String
+        let threshold: CLLocationCoordinate2D
+        let end: CLLocationCoordinate2D
+        let heading: Double
+        let lengthKm: Double
+    }
+
+    var directions: [Direction] {
+        let km = max(lengthM / 1000, Geo.distanceKm(a, b))
+        return [
+            Direction(ident: identA, threshold: a, end: b, heading: Geo.bearing(a, b), lengthKm: km),
+            Direction(ident: identB, threshold: b, end: a, heading: Geo.bearing(b, a), lengthKm: km),
+        ]
+    }
+
+    /// Parses "lengthM,latA,lonA,latB,lonB,identA,identB;..." from airports.tsv.
+    static func parseList(_ text: Substring) -> [Runway] {
+        guard !text.isEmpty else { return [] }
+        return text.split(separator: ";").compactMap { item in
+            let f = item.split(separator: ",", omittingEmptySubsequences: false)
+            guard f.count == 7, let len = Double(f[0]),
+                  let la = Double(f[1]), let lo = Double(f[2]),
+                  let lb = Double(f[3]), let lob = Double(f[4]) else { return nil }
+            return Runway(lengthM: len, latA: la, lonA: lo, latB: lb, lonB: lob,
+                          identA: String(f[5]), identB: String(f[6]))
+        }
+    }
+}
+
+extension Airport {
+    /// Picks the runway and direction that best line up with a course,
+    /// preferring the longer runways (like real airliners do).
+    func bestRunway(forCourse course: Double) -> Runway.Direction? {
+        guard let longest = runways.map(\.lengthM).max() else { return nil }
+        let usable = runways.filter { $0.lengthM >= longest * 0.6 }
+        return usable.flatMap(\.directions).min {
+            Geo.angleBetween($0.heading, course) < Geo.angleBetween($1.heading, course)
+        }
     }
 }
 

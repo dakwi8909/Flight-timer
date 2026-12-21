@@ -8,16 +8,16 @@ import UIKit
 
 @Observable
 final class FlightModel {
-    var origin: Airport { didSet { resetFlight() } }
-    var destination: Airport { didSet { resetFlight() } }
+    var origin: Airport { didSet { rebuild(); resetFlight() } }
+    var destination: Airport { didSet { rebuild(); resetFlight() } }
     /// Changing the plane mid-flight keeps the plane where it is and recomputes the time left.
     var plane: Plane {
         didSet {
+            let oldFraction = profile.state(at: elapsed).fraction
+            rebuild()
             // Keep the plane where it is on the route; the new plane's profile decides the rest.
             if elapsed > 0 && !hasLanded {
-                let old = FlightProfile(performance: oldValue.performance, cruiseKmh: oldValue.cruiseKmh,
-                                        distanceKm: distanceKm)
-                elapsed = profile.time(forFraction: old.state(at: elapsed).fraction)
+                elapsed = profile.time(forFraction: oldFraction)
             }
             rescheduleNotification()
         }
@@ -29,30 +29,62 @@ final class FlightModel {
     private(set) var hasLanded = false
     private var lastTick: Date?
 
+    /// The track on the map: runways, turns and great circle. Rebuilt when the route or plane changes.
+    private(set) var path: FlightPath
+    /// Speeds and altitudes over time along that path.
+    private(set) var profile: FlightProfile
+
     init() {
-        origin = Airport.jfk
-        destination = Airport.lhr
-        plane = Plane.all.first { $0.name == "Boeing 787-9" }!
+        let o = Airport.jfk, d = Airport.lhr
+        let p = Plane.all.first { $0.name == "Boeing 787-9" }!
+        origin = o
+        destination = d
+        plane = p
+        let built = FlightModel.build(o, d, p)
+        path = built.path
+        profile = built.profile
+    }
+
+    private static func build(_ o: Airport, _ d: Airport, _ p: Plane) -> (path: FlightPath, profile: FlightProfile) {
+        let path = FlightPath(from: o, to: d, plane: p)
+        let profile = FlightProfile(performance: p.performance, cruiseKmh: p.cruiseKmh,
+                                    pathKm: path.lengthKm, taxiOutKm: path.taxiOutKm, taxiInKm: path.taxiInKm)
+        return (path, profile)
+    }
+
+    private func rebuild() {
+        let built = Self.build(origin, destination, plane)
+        path = built.path
+        profile = built.profile
+    }
+
+    /// Swaps in versions of the airports that include runway data, once the full list has loaded.
+    @MainActor
+    func refreshAirports(from store: AirportStore) {
+        if let o = store.airport(ident: origin.ident), o.runways != origin.runways { origin = o }
+        if let d = store.airport(ident: destination.ident), d.runways != destination.runways { destination = d }
     }
 
     // MARK: Derived values
 
     var isValidRoute: Bool { origin != destination }
 
+    /// Straight-line (great-circle) distance between the airports.
     var distanceKm: Double { Geo.distanceKm(origin.coordinate, destination.coordinate) }
-
-    /// Gate-to-gate plan for this plane and route.
-    var profile: FlightProfile {
-        FlightProfile(performance: plane.performance, cruiseKmh: plane.cruiseKmh, distanceKm: distanceKm)
-    }
 
     /// Where the plane is right now: phase, speed, altitude and how far along.
     var state: FlightProfile.State {
-        if hasLanded { return FlightProfile.State(phase: .arrived, fraction: 1, speedKmh: 0, altitudeM: 0) }
+        if hasLanded {
+            return FlightProfile.State(phase: .arrived, fraction: 1, distanceKm: path.lengthKm,
+                                       speedKmh: 0, altitudeM: 0)
+        }
         return profile.state(at: elapsed)
     }
 
     var progress: Double { state.fraction }
+
+    /// Distance travelled along the path.
+    var pathDistanceKm: Double { progress * path.lengthKm }
 
     /// Total gate-to-gate flight time in seconds for the current plane.
     var flightSeconds: Double { isValidRoute ? profile.totalSeconds : 0 }
@@ -63,19 +95,10 @@ final class FlightModel {
 
     var isBeyondRange: Bool { distanceKm > plane.rangeKm }
 
-    var planeCoordinate: CLLocationCoordinate2D {
-        Geo.intermediate(origin.coordinate, destination.coordinate, fraction: progress)
-    }
+    var planeCoordinate: CLLocationCoordinate2D { path.coordinate(atKm: pathDistanceKm) }
 
-    /// Compass heading of the plane along the great circle.
-    var planeHeading: Double {
-        if progress < 0.999 {
-            return Geo.bearing(planeCoordinate, destination.coordinate)
-        }
-        // Right at the destination, use the heading we arrived on.
-        let justBefore = Geo.intermediate(origin.coordinate, destination.coordinate, fraction: 0.995)
-        return Geo.bearing(justBefore, destination.coordinate)
-    }
+    /// Direction the plane is pointing along its path.
+    var planeHeading: Double { path.heading(atKm: pathDistanceKm) }
 
     // MARK: Controls
 
