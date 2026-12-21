@@ -8,15 +8,23 @@ import UIKit
 
 @Observable
 final class FlightModel {
-    /// Taxi, takeoff, climb, descent and landing, added on top of cruise time.
-    static let groundAndClimbHours = 0.5
-
     var origin: Airport { didSet { resetFlight() } }
     var destination: Airport { didSet { resetFlight() } }
     /// Changing the plane mid-flight keeps the plane where it is and recomputes the time left.
-    var plane: Plane { didSet { rescheduleNotification() } }
+    var plane: Plane {
+        didSet {
+            // Keep the plane where it is on the route; the new plane's profile decides the rest.
+            if elapsed > 0 && !hasLanded {
+                let old = FlightProfile(performance: oldValue.performance, cruiseKmh: oldValue.cruiseKmh,
+                                        distanceKm: distanceKm)
+                elapsed = profile.time(forFraction: old.state(at: elapsed).fraction)
+            }
+            rescheduleNotification()
+        }
+    }
 
-    private(set) var progress: Double = 0
+    /// Real seconds since pushback.
+    private(set) var elapsed: Double = 0
     private(set) var isRunning = false
     private(set) var hasLanded = false
     private var lastTick: Date?
@@ -33,16 +41,25 @@ final class FlightModel {
 
     var distanceKm: Double { Geo.distanceKm(origin.coordinate, destination.coordinate) }
 
-    /// Total gate-to-gate flight time in hours for the current plane.
-    var flightHours: Double {
-        guard isValidRoute else { return 0 }
-        return distanceKm / plane.cruiseKmh + Self.groundAndClimbHours
+    /// Gate-to-gate plan for this plane and route.
+    var profile: FlightProfile {
+        FlightProfile(performance: plane.performance, cruiseKmh: plane.cruiseKmh, distanceKm: distanceKm)
     }
 
-    var flightSeconds: Double { flightHours * 3600 }
+    /// Where the plane is right now: phase, speed, altitude and how far along.
+    var state: FlightProfile.State {
+        if hasLanded { return FlightProfile.State(phase: .arrived, fraction: 1, speedKmh: 0, altitudeM: 0) }
+        return profile.state(at: elapsed)
+    }
 
-    /// Seconds until landing. The timer always runs in real time.
-    var remainingSeconds: Double { max(0, (1 - progress) * flightSeconds) }
+    var progress: Double { state.fraction }
+
+    /// Total gate-to-gate flight time in seconds for the current plane.
+    var flightSeconds: Double { isValidRoute ? profile.totalSeconds : 0 }
+    var flightHours: Double { flightSeconds / 3600 }
+
+    /// Seconds until arriving at the gate. The timer always runs in real time.
+    var remainingSeconds: Double { max(0, flightSeconds - elapsed) }
 
     var isBeyondRange: Bool { distanceKm > plane.rangeKm }
 
@@ -81,7 +98,7 @@ final class FlightModel {
     func resetFlight() {
         isRunning = false
         hasLanded = false
-        progress = 0
+        elapsed = 0
         lastTick = nil
         cancelNotification()
     }
@@ -99,9 +116,8 @@ final class FlightModel {
         lastTick = now
         let total = flightSeconds
         guard total > 0 else { return }
-        let dt = now.timeIntervalSince(last)
-        progress = min(1, progress + dt / total)
-        if progress >= 1 { land() }
+        elapsed = min(total, elapsed + max(0, now.timeIntervalSince(last)))
+        if elapsed >= total { land() }
     }
 
     private func land() {
@@ -143,8 +159,8 @@ final class FlightModel {
         let seconds = remainingSeconds
         guard seconds > 1 else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Landed in \(destination.place)"
-        content.body = "Your \(plane.name) from \(origin.code) has arrived at \(destination.code)."
+        content.title = "Arrived in \(destination.place)"
+        content.body = "Your \(plane.name) from \(origin.code) has arrived at the gate at \(destination.code)."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
         Self.notificationCenter?.add(
@@ -168,6 +184,11 @@ enum Format {
         return h > 0
             ? String(format: "%d:%02d:%02d", h, m, sec)
             : String(format: "%02d:%02d", m, sec)
+    }
+
+    static func altitude(_ metres: Double) -> String {
+        let feet = Int((metres * 3.28084 / 100).rounded()) * 100
+        return feet <= 0 ? "On the ground" : "\(feet.formatted()) ft"
     }
 
     static func distance(_ km: Double) -> String {

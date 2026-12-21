@@ -30,6 +30,10 @@ struct ContentView: View {
             }
             .onChange(of: model.origin) { fitRoute() }
             .onChange(of: model.destination) { fitRoute() }
+            .onChange(of: model.isRunning) { _, running in
+                // Follow the plane from pushback so you can watch the taxi and takeoff.
+                if running && model.elapsed < 1 { followPlane = true }
+            }
             .task { await airports.load() }
     }
 
@@ -60,6 +64,11 @@ struct ContentView: View {
         return byLength * zoomBoost
     }
 
+    /// 0 on the ground, 1 at this plane's cruising altitude.
+    private var altitudeFraction: Double {
+        min(1, model.state.altitudeM / max(1, model.plane.performance.cruiseAltitudeM))
+    }
+
     private var map: some View {
         Map(position: $cameraPosition) {
             if model.isValidRoute {
@@ -84,12 +93,16 @@ struct ContentView: View {
 
             if model.isValidRoute {
                 Annotation(model.plane.name, coordinate: model.planeCoordinate, anchor: .center) {
+                    let height = altitudeFraction
                     AircraftView(spec: model.plane.shape, tint: model.plane.tint)
                         .frame(width: planeIconSize, height: planeIconSize)
                         // The drawing points north; turn it to the heading, undoing any map rotation.
                         .rotationEffect(.degrees(model.planeHeading - mapHeading))
-                        // Shadow on the ground makes it look like it is flying.
-                        .shadow(color: .black.opacity(0.35), radius: 2, x: 5, y: 7)
+                        // Higher up = a little bigger, with its shadow further away on the ground.
+                        .scaleEffect(0.85 + 0.25 * height)
+                        .shadow(color: .black.opacity(0.45 - 0.15 * height),
+                                radius: 0.5 + 2.5 * height,
+                                x: 1 + 6 * height, y: 1 + 9 * height)
                 }
                 .annotationTitles(.hidden)
             }
@@ -131,7 +144,7 @@ struct ContentView: View {
     @ViewBuilder
     private var landedBanner: some View {
         if model.hasLanded {
-            Label("Landed in \(model.destination.place) (\(model.destination.code))",
+            Label("Arrived at the gate in \(model.destination.place) (\(model.destination.code))",
                   systemImage: "airplane.arrival")
                 .font(.headline)
                 .padding(.horizontal, 16)
@@ -144,8 +157,10 @@ struct ContentView: View {
     }
 
     private func centerOnPlane() {
+        // Close in on the runway for taxi, takeoff and landing; pull back as it climbs.
+        let distance = 4_000 + model.state.altitudeM * 110
         cameraPosition = .camera(MapCamera(centerCoordinate: model.planeCoordinate,
-                                           distance: min(mapDistance, 3_000_000),
+                                           distance: distance,
                                            heading: mapHeading,
                                            pitch: 0))
     }
@@ -313,9 +328,10 @@ struct ControlPanel: View {
 
     private var stats: some View {
         VStack(spacing: 6) {
+            phaseRow
             HStack(alignment: .top) {
                 stat("Distance", model.isValidRoute ? Format.distance(model.distanceKm) : "—")
-                stat("Flight time", model.isValidRoute ? Format.hoursMinutes(model.flightHours) : "—")
+                stat("Gate to gate", model.isValidRoute ? Format.hoursMinutes(model.flightHours) : "—")
             }
             HStack(alignment: .top) {
                 stat("Time left", model.isValidRoute ? Format.clock(model.remainingSeconds) : "—",
@@ -332,9 +348,34 @@ struct ControlPanel: View {
                 note("Beyond the \(model.plane.name)'s range (\(Int(model.plane.rangeKm).formatted()) km) — it would need fuel stops.",
                      color: .orange)
             } else {
-                note("Real time. Includes ~30 min for taxi, takeoff and landing.", color: .secondary)
+                note("Real time: 30 s taxi each way, takeoff, climb, cruise, descent and landing.",
+                     color: .secondary)
             }
         }
+    }
+
+    private var phaseRow: some View {
+        let state = model.state
+        return HStack(spacing: 10) {
+            Image(systemName: state.phase.symbol)
+                .font(.title3)
+                .foregroundStyle(model.plane.tint)
+                .frame(width: 28)
+            Text(state.phase.rawValue)
+                .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(Format.altitude(state.altitudeM))
+                Text("\(Int(state.speedKmh.rounded())) km/h")
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(model.plane.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func stat(_ label: String, _ value: String, big: Bool = false) -> some View {
@@ -365,7 +406,7 @@ struct ControlPanel: View {
             Button {
                 if model.isRunning { model.pause() } else { model.start() }
             } label: {
-                Label(model.isRunning ? "Pause" : (model.progress > 0 && !model.hasLanded ? "Resume" : "Take off"),
+                Label(model.isRunning ? "Pause" : (model.elapsed > 0 && !model.hasLanded ? "Resume" : "Start flight"),
                       systemImage: model.isRunning ? "pause.fill" : "airplane.departure")
                     .frame(maxWidth: .infinity)
             }
@@ -379,7 +420,7 @@ struct ControlPanel: View {
                 Label("Reset", systemImage: "arrow.counterclockwise")
             }
             .buttonStyle(.bordered)
-            .disabled(model.progress == 0)
+            .disabled(model.elapsed == 0 && !model.hasLanded)
         }
         .controlSize(.large)
     }
