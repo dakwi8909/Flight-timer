@@ -1,20 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// Shared look: corner radii, tiles, buttons and colours that stay readable.
+/// Shared look: black, white and greys with one amber accent, system type, big capsule buttons.
 enum UIStyle {
-    static let panelRadius: CGFloat = 26
-    static let cardRadius: CGFloat = 18
-    static let tileRadius: CGFloat = 12
+    static let panelRadius: CGFloat = 30
+    static let cardRadius: CGFloat = 20
+    static let tileRadius: CGFloat = 16
 
-    /// The bottom panel has to leave room for the map, so its text stops growing sooner
-    /// than in the side panel, which scrolls.
-    static func typeLimit(sidebar: Bool) -> PartialRangeThrough<DynamicTypeSize> {
-        let largest: DynamicTypeSize = sidebar ? .accessibility2 : .xxLarge
+    /// Panels over the map have limited room, so their text stops growing sooner than in sheets.
+    static var overMapType: PartialRangeThrough<DynamicTypeSize> {
+        let largest: DynamicTypeSize = .xLarge
         return ...largest
     }
-
-    // MARK: Contrast
 
     private static func luminance(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGFloat {
         func linear(_ c: CGFloat) -> CGFloat {
@@ -37,24 +34,10 @@ enum UIStyle {
         }
         return UIColor(red: r, green: g, blue: b, alpha: a)
     }
-
-    /// The same hue, mixed with white until it's at least as bright as `limit`.
-    fileprivate static func lightened(_ color: UIColor, to limit: CGFloat) -> UIColor {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return color }
-        var steps = 0
-        while luminance(r, g, b) < limit && steps < 40 {
-            r += (1 - r) * 0.08
-            g += (1 - g) * 0.08
-            b += (1 - b) * 0.08
-            steps += 1
-        }
-        return UIColor(red: r, green: g, blue: b, alpha: a)
-    }
 }
 
-/// The house colours: ivory paper, navy ink, forest green, burgundy, camel and brass.
-/// Dark mode is warm espresso with cream text.
+/// The app's colours. The first value is for light mode, the second for dark mode and for
+/// everything that floats over the map.
 enum Palette {
     private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
@@ -66,35 +49,25 @@ enum Palette {
     }
 
     // Surfaces.
-    static let paper = pair(0xF4EDDD, 0x1C1613)
-    static let card = pair(0xFCF8ED, 0x2A221C)
+    static let paper = pair(0xFFFFFF, 0x0B0B0C)
+    static let card = pair(0xF2F2F4, 0x1C1C1E)
     // Text.
-    static let ink = pair(0x1B2436, 0xF3EAD6)
-    static let inkSoft = pair(0x5A5446, 0xC2B59D)
-    // Fills behind cream text.
-    static let cream = pair(0xFFF8E7, 0xFFF8E7)
-    static let green = pair(0x1F4A38, 0x2B6149)
-    static let burgundy = pair(0x6E2233, 0x7D2C3E)
-    // Lines and ornaments.
-    static let brass = pair(0xA8843F, 0xC9A661)
-    static let camel = pair(0xB78B55, 0xB78B55)
-    // Accents as text on paper or cards.
-    static let greenText = pair(0x1F4A38, 0x9CC8AE)
-    static let burgundyText = pair(0x6E2233, 0xE9A9AE)
-    static let brassText = pair(0x71531A, 0xD9BB7C)
-
-    static let hairline = brass.opacity(0.4)
-}
-
-extension Airport.Size {
-    /// The size's colour in the house palette, readable as text.
-    var houseColor: Color {
-        switch self {
-        case .large: return Palette.brassText
-        case .medium: return Palette.greenText
-        case .small: return Palette.burgundyText
-        }
-    }
+    static let ink = pair(0x0A0A0A, 0xFFFFFF)
+    static let inkSoft = pair(0x5C5C61, 0xC7C7CC)
+    /// Text on an `ink` background.
+    static let inverse = pair(0xFFFFFF, 0x0A0A0A)
+    /// A quiet fill behind something you can tap.
+    static let fill = ink.opacity(0.1)
+    // The accent: always with black on top.
+    static let amber = pair(0xF5B800, 0xF5B800)
+    static let onAmber = pair(0x0A0A0A, 0x0A0A0A)
+    // Status text.
+    static let accentText = pair(0x765700, 0xF5B800)
+    static let goodText = pair(0x17703A, 0x63D98D)
+    static let badText = pair(0xB3261E, 0xFF9088)
+    // Status fills behind white text.
+    static let good = pair(0x17803F, 0x17803F)
+    static let live = pair(0xC8271D, 0xC8271D)
 }
 
 extension Color {
@@ -105,44 +78,50 @@ extension Color {
             UIStyle.darkened(base.resolvedColor(with: traits), to: 0.17)
         })
     }
+}
 
-    /// This colour as text or a symbol on a normal background, in light and dark mode.
-    var legible: Color {
-        let base = UIColor(self)
-        return Color(uiColor: UIColor { traits in
-            let color = base.resolvedColor(with: traits)
-            return traits.userInterfaceStyle == .dark
-                ? UIStyle.lightened(color, to: 0.34)
-                : UIStyle.darkened(color, to: 0.13)
-        })
+extension FocusActivity {
+    var emoji: String {
+        switch self {
+        case .study: return "🎓"
+        case .work: return "💼"
+        case .read: return "📚"
+        case .write: return "📝"
+        case .code: return "💻"
+        case .design: return "🎨"
+        case .research: return "🔬"
+        case .exercise: return "🏋️"
+        case .meditate: return "🪷"
+        case .cook: return "🍳"
+        case .music: return "🎹"
+        case .tidy: return "🧹"
+        }
     }
 }
 
 extension View {
-    /// A filled rounded surface with a thin brass line round it.
+    /// A filled rounded surface.
     func surface(_ fill: Color, radius: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(fill, in: shape)
-            .overlay { shape.strokeBorder(Palette.hairline, lineWidth: 0.75).allowsHitTesting(false) }
+        background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
-    /// Paper background, serif title and house accents for a sheet's contents.
-    /// Goes on the view inside the NavigationStack.
-    func houseSheet(_ title: String) -> some View {
+    /// Background, title and tint for a sheet's contents. Goes on the view inside the NavigationStack.
+    func sheetStyle(_ title: String, large: Bool = false, backdrop: Color = Palette.paper) -> some View {
         scrollContentBackground(.hidden)
-            .background { Palette.paper.ignoresSafeArea() }
+            .background { backdrop.ignoresSafeArea() }
             .foregroundStyle(Palette.ink)
-            .tint(Palette.greenText)
+            .tint(Palette.ink)
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Palette.paper, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(.system(.headline, design: .serif, weight: .bold))
-                        .foregroundStyle(Palette.ink)
-                }
-            }
+            .navigationBarTitleDisplayMode(large ? .large : .inline)
+            .toolbarBackground(backdrop, for: .navigationBar)
+    }
+
+    /// Dark glass for the panels that float over the map or the live view.
+    /// The black layer keeps white text readable over snow and clouds.
+    func darkPanel(radius: CGFloat = UIStyle.panelRadius) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(Color.black.opacity(0.5), in: shape)
+            .glassSurface(shape, tint: Color.black.opacity(0.4))
     }
 
     /// Liquid Glass on iOS 26, and a frosted lookalike before that.
@@ -161,25 +140,7 @@ extension View {
 
     private func frostedSurface<S: InsettableShape>(_ shape: S, tint: Color?) -> some View {
         background { FrostedBackdrop(shape: shape, tint: tint) }
-            .overlay {
-                shape
-                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .white.opacity(0.12), .white.opacity(0.4)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing),
-                                  lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-    }
-
-    /// The quiet rounded surface behind every value tile.
-    func tileSurface() -> some View {
-        surface(Palette.card, radius: UIStyle.tileRadius)
-    }
-
-    /// The main floating panel.
-    func panelSurface(isSidebar: Bool) -> some View {
-        foregroundStyle(Palette.ink)
-            .surface(Palette.paper, radius: UIStyle.panelRadius)
-            .shadow(color: .black.opacity(isSidebar ? 0.2 : 0.12), radius: 14, y: 2)
+            .overlay { GlassEdge(shape: shape) }
     }
 }
 
@@ -192,14 +153,29 @@ private struct FrostedBackdrop<S: InsettableShape>: View {
         ZStack {
             shape.fill(.ultraThinMaterial)
             if let tint { shape.fill(tint) }
-            shape.fill(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0)],
+            shape.fill(LinearGradient(colors: [.white.opacity(0.1), .white.opacity(0)],
                                       startPoint: .top, endPoint: .center))
         }
-        .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
+        .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
     }
 }
 
-/// The main button on every screen: forest green with cream lettering.
+/// A thin bright rim, brightest where the light hits.
+struct GlassEdge<S: InsettableShape>: View {
+    let shape: S
+
+    var body: some View {
+        shape
+            .strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.15), .white.opacity(0.3)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing),
+                          lineWidth: 1)
+            .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Buttons
+
+/// The main button on every screen: a very large capsule, black on light and white on dark.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         PrimaryButtonFace(label: configuration.label, isPressed: configuration.isPressed)
@@ -214,34 +190,39 @@ private struct PrimaryButtonFace<L: View>: View {
 
     var body: some View {
         label
-            .foregroundStyle(Palette.cream)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 11)
-            .background(Palette.green, in: Capsule())
-            .overlay { Capsule().strokeBorder(Palette.brass, lineWidth: 1) }
-            .brightness(isPressed ? -0.05 : 0)
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(isEnabled ? Palette.inverse : Palette.inkSoft)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, minHeight: 62)
+            .background(isEnabled ? Palette.ink : Palette.card, in: Capsule())
             .scaleEffect(isPressed && !reduceMotion ? 0.97 : 1)
-            .opacity(isEnabled ? 1 : 0.45)
+            .opacity(isPressed ? 0.85 : 1)
             .contentShape(Capsule())
             .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: isPressed)
     }
 }
 
-/// Second-rank button: a brass outline on card.
+/// Second-rank button: a soft grey capsule.
 struct QuietButtonStyle: ButtonStyle {
-    var color: Color = Palette.greenText
+    var color: Color = Palette.ink
+    var height: CGFloat = 50
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
             .foregroundStyle(color)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .background(Palette.card, in: Capsule())
-            .overlay { Capsule().strokeBorder(Palette.brass.opacity(0.7), lineWidth: 1) }
+            .padding(.horizontal, 18)
+            .frame(minHeight: height)
+            .background(Palette.fill, in: Capsule())
             .opacity(configuration.isPressed ? 0.6 : 1)
             .contentShape(Capsule())
     }
 }
+
+// MARK: - Small parts
 
 /// Heading over a group of rows.
 struct SectionTitle: View {
@@ -251,36 +232,28 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text)
-            .font(.system(.subheadline, design: .serif, weight: .semibold))
-            .foregroundStyle(Palette.inkSoft)
+            .font(.headline)
+            .foregroundStyle(Palette.ink)
             .textCase(nil)
     }
 }
 
-/// A small label over a bold value.
+/// A small grey label over a heavy value.
 struct StatTile: View {
     let label: String
     let value: String
-    var symbol: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                if let symbol { Image(systemName: symbol) }
-                Text(label)
-            }
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(Palette.inkSoft)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(Palette.inkSoft)
             Text(value)
-                .font(.system(.headline, design: .serif, weight: .bold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .font(.headline.weight(.bold).monospacedDigit())
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .tileSurface()
         .accessibilityElement(children: .combine)
     }
 }
@@ -295,7 +268,73 @@ struct AirportSizeBadge: View {
             .lineLimit(1)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(size.houseColor.opacity(0.12), in: Capsule())
-            .foregroundStyle(size.houseColor)
+            .background(Palette.fill, in: Capsule())
+            .foregroundStyle(Palette.inkSoft)
+    }
+}
+
+/// What the flight is for: a small coloured capsule with white lettering.
+struct ActivityBadge: View {
+    let activity: FocusActivity
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: activity.symbol).imageScale(.small)
+            Text(activity.title)
+        }
+        .font(.caption.weight(.bold))
+        .lineLimit(1)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(activity.color.strongFill, in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(activity.title)
+    }
+}
+
+/// A small coloured tag in capitals, such as BOARDING or LANDED.
+struct StatusTag: View {
+    let text: String
+    let fill: Color
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.caption2.weight(.heavy))
+            .tracking(0.6)
+            .lineLimit(1)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .accessibilityLabel(text)
+    }
+}
+
+/// The amber sign over an airport on the map, with a dot on the airport itself.
+struct AirportTag: View {
+    let code: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 4) {
+                Image(systemName: "airplane").font(.subheadline.weight(.bold))
+                Text(code).font(.headline.weight(.bold))
+            }
+            .foregroundStyle(Palette.onAmber)
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .background(Palette.amber, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Circle()
+                .fill(Palette.amber)
+                .frame(width: 9, height: 9)
+                .overlay { Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1.5) }
+        }
+        .fixedSize()
+        .dynamicTypeSize(.large)
+        .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(code)
     }
 }

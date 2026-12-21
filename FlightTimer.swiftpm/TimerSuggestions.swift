@@ -239,7 +239,7 @@ struct TimerSuggestionsSheet: View {
                 sizeSection.listRowBackground(Palette.card)
                 resultsSection.listRowBackground(Palette.card)
             }
-            .houseSheet("Timer suggestions")
+            .sheetStyle("How long?", large: true)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
@@ -271,7 +271,7 @@ struct TimerSuggestionsSheet: View {
                     .font(.subheadline)
                     .foregroundStyle(Palette.inkSoft)
                 Text(SuggestionFormat.duration(targetSeconds))
-                    .font(.system(size: 50, weight: .bold, design: .serif))
+                    .font(.system(size: 50, weight: .heavy))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .monospacedDigit()
@@ -289,9 +289,9 @@ struct TimerSuggestionsSheet: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(m == minutes ? Palette.green : Palette.camel.opacity(0.18),
+                                .background(m == minutes ? Palette.ink : Palette.fill,
                                             in: Capsule())
-                                .foregroundStyle(m == minutes ? Palette.cream : Palette.ink)
+                                .foregroundStyle(m == minutes ? Palette.inverse : Palette.ink)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -319,9 +319,9 @@ struct TimerSuggestionsSheet: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .frame(maxWidth: .infinity)
-                            .background(on ? size.houseColor.opacity(0.14) : Palette.camel.opacity(0.1),
+                            .background(on ? Palette.ink : Palette.fill,
                                         in: Capsule())
-                            .foregroundStyle(on ? size.houseColor : Palette.inkSoft)
+                            .foregroundStyle(on ? Palette.inverse : Palette.inkSoft)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -362,7 +362,7 @@ struct TimerSuggestionsSheet: View {
                         model.destination = suggestion.destination
                         dismiss()
                     } label: {
-                        SuggestionRowView(suggestion: suggestion, targetSeconds: targetSeconds, tint: model.plane.tint)
+                        SuggestionRowView(suggestion: suggestion, targetSeconds: targetSeconds, tint: Palette.ink)
                     }
                     .buttonStyle(.plain)
                 }
@@ -511,8 +511,8 @@ private struct SuggestionRowView: View {
 
     private var differenceColor: Color {
         let d = abs(difference)
-        if d <= 60 { return Palette.greenText }
-        if d <= 180 { return Palette.brassText }
+        if d <= 60 { return Palette.goodText }
+        if d <= 180 { return Palette.accentText }
         return Palette.inkSoft
     }
 
@@ -523,17 +523,17 @@ private struct SuggestionRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "location.north.fill")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .rotationEffect(.degrees(suggestion.bearing))
-                .foregroundStyle(tint.legible)
+                .foregroundStyle(tint)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(tint.opacity(0.15)))
+                .background(Circle().fill(Palette.fill))
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(airport.code)
-                        .font(.system(.headline, design: .serif, weight: .bold))
+                        .font(.headline.weight(.heavy))
                     AirportSizeBadge(size: airport.size)
                 }
                 Text(airport.name)
@@ -571,7 +571,7 @@ private struct SuggestionRowView: View {
 
 // MARK: - Formatting
 
-private enum SuggestionFormat {
+enum SuggestionFormat {
     /// "25 min", "1 h 05 min", "2 h".
     static func duration(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "--" }

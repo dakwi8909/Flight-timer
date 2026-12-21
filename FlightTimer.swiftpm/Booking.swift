@@ -28,12 +28,18 @@ struct Booking: Identifiable, Codable, Equatable {
     var distanceKm: Double
     /// When the flight leaves (the moment you tap Board).
     var departure: Date
+    /// What the passenger will do, as a `FocusActivity` raw value. Kept as optional text so
+    /// logbooks saved by older versions still open.
+    var activityID: String? = nil
+
+    var activity: FocusActivity? { activityID.flatMap { FocusActivity(rawValue: $0) } }
 
     var arrival: Date { departure.addingTimeInterval(plannedSeconds) }
 
     /// Makes a booking for the route and plane currently chosen in the model.
     static func draft(origin: Airport, destination: Airport, plane: Plane,
-                      plannedSeconds: Double, passengerName: String) -> Booking {
+                      plannedSeconds: Double, passengerName: String,
+                      activity: FocusActivity? = nil) -> Booking {
         let number = Int.random(in: 100...999)
         let gateLetter = ["A", "B", "C", "D", "E"].randomElement() ?? "A"
         return Booking(
@@ -47,7 +53,8 @@ struct Booking: Identifiable, Codable, Equatable {
             planeName: plane.name,
             plannedSeconds: plannedSeconds,
             distanceKm: Geo.distanceKm(origin.coordinate, destination.coordinate),
-            departure: Date())
+            departure: Date(),
+            activityID: activity?.rawValue)
     }
 }
 
@@ -68,6 +75,8 @@ struct LogEntry: Identifiable, Codable, Equatable {
 /// Settings shared across the app (stored with @AppStorage using these keys).
 enum SettingsKey {
     static let passengerName = "passengerName"
+    /// The last chosen `FocusActivity` raw value; empty before the first choice.
+    static let activity = "focusActivity"
     static let cabinSound = "cabinSoundOn"
     static let keepScreenAwake = "keepScreenAwake"
     static let blockApps = "blockAppsOn"

@@ -68,6 +68,17 @@ final class Logbook {
         return streak
     }
 
+    /// Focused time per activity, most first. Flights without an activity are left out.
+    var secondsByActivity: [(activity: FocusActivity, seconds: Double)] {
+        var totals: [FocusActivity: Double] = [:]
+        for entry in entries {
+            guard let activity = entry.booking.activity else { continue }
+            totals[activity, default: 0] += max(0, entry.flownSeconds)
+        }
+        return totals.map { (activity: $0.key, seconds: $0.value) }
+            .sorted { $0.seconds > $1.seconds }
+    }
+
     // MARK: Persistence
 
     private static var fileURL: URL? {
@@ -121,15 +132,11 @@ private enum LogbookFormat {
         return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 
-    static let stampTints: [Color] = [Palette.burgundyText, Palette.greenText, Palette.brassText, Palette.ink]
+    static let stampTints: [Color] = [Palette.ink, Palette.goodText, Palette.accentText, Palette.badText]
 
     /// A stable small number derived from a string, so stamps keep their tilt and ink.
     static func seed(_ text: String) -> Int {
         text.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-    }
-
-    static func plane(named name: String) -> Plane? {
-        Plane.all.first { $0.name == name }
     }
 }
 
@@ -155,7 +162,7 @@ struct LogbookView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .houseSheet("Logbook")
+            .sheetStyle("Logbook", large: true)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -178,6 +185,17 @@ struct LogbookView: View {
                     .padding(.vertical, 6)
             }
             .listRowBackground(Palette.card)
+
+            let activityTimes = activityList
+            if !activityTimes.isEmpty {
+                Section(header: SectionTitle("Time by activity")) {
+                    ForEach(activityTimes) { item in
+                        LogbookActivityRow(item: item, longest: activityTimes.first?.seconds ?? 1)
+                    }
+                }
+                .listRowBackground(Palette.card)
+                .listRowSeparator(.hidden)
+            }
 
             let stamps = stampList
             if !stamps.isEmpty {
@@ -225,6 +243,10 @@ struct LogbookView: View {
         }
     }
 
+    private var activityList: [LogbookActivityTime] {
+        logbook.secondsByActivity.map { LogbookActivityTime(activity: $0.activity, seconds: $0.seconds) }
+    }
+
     /// Distinct destinations of completed flights, most recent visit first.
     private var stampList: [LogbookStamp] {
         var seen = Set<String>()
@@ -245,6 +267,12 @@ private struct LogbookDayGroup: Identifiable {
     var id: Date { day }
 }
 
+private struct LogbookActivityTime: Identifiable {
+    let activity: FocusActivity
+    let seconds: Double
+    var id: String { activity.id }
+}
+
 private struct LogbookStamp: Identifiable {
     let code: String
     let date: Date
@@ -256,45 +284,63 @@ private struct LogbookStamp: Identifiable {
 private struct LogbookStatsGrid: View {
     let logbook: Logbook
 
+    private var streak: String {
+        logbook.currentStreakDays == 1 ? "1 day" : "\(logbook.currentStreakDays) days"
+    }
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            LogbookStatCard(title: "Focus time",
-                            value: LogbookFormat.duration(logbook.totalFocusSeconds),
-                            symbol: "clock.fill", tint: Palette.ink)
-            LogbookStatCard(title: "Flights completed",
-                            value: "\(logbook.completedCount)",
-                            symbol: "airplane.arrival", tint: Palette.greenText)
-            LogbookStatCard(title: "Distance flown",
-                            value: LogbookFormat.distance(logbook.totalDistanceKm),
-                            symbol: "globe.europe.africa.fill", tint: Palette.brassText)
-            LogbookStatCard(title: "Current streak",
-                            value: logbook.currentStreakDays == 1 ? "1 day" : "\(logbook.currentStreakDays) days",
-                            symbol: "flame.fill", tint: Palette.burgundyText)
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(LogbookFormat.duration(logbook.totalFocusSeconds))
+                    .font(.system(size: 50, weight: .heavy))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text("of focus so far")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Palette.inkSoft)
+            }
+            .accessibilityElement(children: .combine)
+            HStack(alignment: .top, spacing: 12) {
+                StatTile(label: "Flights", value: "\(logbook.completedCount)")
+                StatTile(label: "Distance", value: LogbookFormat.distance(logbook.totalDistanceKm))
+                StatTile(label: "Streak", value: streak)
+            }
         }
     }
 }
 
-private struct LogbookStatCard: View {
-    let title: String
-    let value: String
-    let symbol: String
-    let tint: Color
+// MARK: Time by activity
+
+/// One activity with a bar, as long as its share of the biggest one.
+private struct LogbookActivityRow: View {
+    let item: LogbookActivityTime
+    let longest: Double
+
+    private var share: Double { min(1, max(0.02, item.seconds / max(longest, 1))) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: symbol)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(value)
-                .font(.system(.title3, design: .serif, weight: .bold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Text(item.activity.emoji).accessibilityHidden(true)
+                Text(item.activity.title).fontWeight(.semibold)
+                Spacer(minLength: 8)
+                Text(LogbookFormat.duration(item.seconds))
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+            }
+            .font(.subheadline)
+            GeometryReader { geo in
+                Capsule()
+                    .fill(item.activity.color)
+                    .frame(width: geo.size.width * share)
+            }
+            .frame(height: 8)
+            .background(Palette.fill, in: Capsule())
+            .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .tileSurface()
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -328,7 +374,7 @@ private struct LogbookWeekChart: View {
         Chart(days) { day in
             BarMark(x: .value("Day", day.label),
                     y: .value("Minutes", day.minutes))
-                .foregroundStyle(day.id == 0 ? Palette.greenText : Palette.brass.opacity(0.7))
+                .foregroundStyle(day.id == 0 ? Palette.amber : Palette.ink.opacity(0.8))
                 .cornerRadius(4)
         }
         .chartYAxisLabel("min")
@@ -356,7 +402,7 @@ private struct LogbookStampBadge: View {
                 Image(systemName: "airplane")
                     .font(.system(size: 10, weight: .bold))
                 Text(code)
-                    .font(.system(size: 20, weight: .heavy, design: .serif))
+                    .font(.system(size: 20, weight: .heavy))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text(date.formatted(.dateTime.day().month(.abbreviated).year(.twoDigits)).uppercased())
@@ -377,73 +423,63 @@ private struct LogbookStampBadge: View {
 
 // MARK: Flight row
 
-private struct LogbookStatusBadge: View {
-    let completed: Bool
-
-    var body: some View {
-        Label(completed ? "Completed" : "Ended early",
-              systemImage: completed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(completed ? Palette.greenText : Palette.burgundyText)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background((completed ? Palette.greenText : Palette.burgundyText).opacity(0.12), in: Capsule())
-    }
-}
-
 private struct LogbookFlightRow: View {
     let entry: LogEntry
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            topLine
+            route
+            details
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var topLine: some View {
+        HStack(spacing: 8) {
+            if let activity = entry.booking.activity { ActivityBadge(activity: activity) }
+            Spacer(minLength: 4)
+            StatusTag(text: entry.completed ? "Landed" : "Ended early",
+                      fill: entry.completed ? Palette.good : Palette.live)
+        }
+    }
+
+    private var route: some View {
         let booking = entry.booking
-        HStack(alignment: .top, spacing: 12) {
-            Group {
-                if let plane = LogbookFormat.plane(named: booking.planeName) {
-                    AircraftPicture(plane: plane)
-                } else {
-                    Image(systemName: "airplane")
-                        .font(.title2)
-                        .foregroundStyle(Palette.inkSoft)
-                }
-            }
-            .frame(width: 48, height: 48)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(booking.originCode)
-                    Image(systemName: "arrow.right")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Palette.inkSoft)
-                    Text(booking.destinationCode)
-                    Spacer(minLength: 4)
-                    LogbookStatusBadge(completed: entry.completed)
-                }
-                .font(.system(.headline, design: .serif, weight: .bold))
-
-                Text("\(booking.originCity) → \(booking.destinationCity)")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.inkSoft)
-                    .lineLimit(1)
-
-                Text("\(LogbookFormat.duration(entry.flownSeconds)) of \(LogbookFormat.duration(booking.plannedSeconds))")
-                    .font(.subheadline.monospacedDigit())
-
-                HStack(spacing: 10) {
-                    Text(booking.planeName)
-                    if !booking.seat.isEmpty {
-                        Label(booking.seat, systemImage: "carseat.right.fill")
-                    }
-                    if entry.distractions > 0 {
-                        Label(LogbookFormat.interruptions(entry.distractions), systemImage: "bell.badge")
-                            .foregroundStyle(Palette.burgundyText)
-                    }
-                }
-                .font(.caption)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(booking.originCode)
+            Image(systemName: "airplane")
+                .font(.footnote.weight(.bold))
                 .foregroundStyle(Palette.inkSoft)
-                .lineLimit(1)
+            Text(booking.destinationCode)
+            Spacer(minLength: 8)
+            Text(LogbookFormat.duration(entry.flownSeconds)).monospacedDigit()
+        }
+        .font(.title2.weight(.heavy))
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(cities)
+            if entry.distractions > 0 {
+                Label(LogbookFormat.interruptions(entry.distractions), systemImage: "bell.badge")
+                    .foregroundStyle(Palette.badText)
             }
         }
-        .padding(.vertical, 4)
+        .font(.footnote)
+        .foregroundStyle(Palette.inkSoft)
+        .lineLimit(2)
+    }
+
+    private var cities: String {
+        let booking = entry.booking
+        var text = "\(booking.originCity) to \(booking.destinationCity), \(booking.planeName)"
+        if !booking.seat.isEmpty { text += ", seat \(booking.seat)" }
+        if !entry.completed { text += ", \(LogbookFormat.duration(booking.plannedSeconds)) planned" }
+        return text
     }
 }
 
@@ -464,7 +500,7 @@ struct ArrivalSummaryView: View {
         self.onDone = onDone
     }
 
-    private var accent: Color { entry.completed ? Palette.greenText : Palette.burgundyText }
+    private var accent: Color { entry.completed ? Palette.goodText : Palette.badText }
 
     private var flownDistance: Double {
         if entry.completed { return entry.booking.distanceKm }
@@ -476,39 +512,19 @@ struct ArrivalSummaryView: View {
     var body: some View {
         let booking = entry.booking
         ZStack {
-            LinearGradient(colors: [Palette.camel.opacity(0.45), Palette.paper],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            Palette.paper.ignoresSafeArea()
 
             ScrollView {
                 VStack(spacing: 22) {
                     stamp
                         .padding(.top, 24)
 
-                    VStack(spacing: 6) {
-                        Text(entry.completed ? "Welcome to \(booking.destinationCity)" : "Flight ended early")
-                            .font(.system(.largeTitle, design: .serif, weight: .bold))
-                            .multilineTextAlignment(.center)
-                        HStack(spacing: 10) {
-                            Text(booking.originCode)
-                            Image(systemName: "airplane")
-                                .foregroundStyle(accent)
-                            Text(booking.destinationCode)
-                        }
-                        .font(.system(.title2, design: .serif, weight: .semibold))
-                        Text(booking.flightNumber)
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.inkSoft)
-                    }
-
+                    headline
                     flightCard
                     totalsCard
 
                     Button(action: onDone) {
                         Text("Done")
-                            .font(.system(.headline, design: .serif, weight: .bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .padding(.top, 4)
@@ -535,6 +551,26 @@ struct ArrivalSummaryView: View {
         }
     }
 
+    private var headline: some View {
+        let booking = entry.booking
+        return VStack(spacing: 8) {
+            Text(entry.completed ? "Welcome to \(booking.destinationCity)" : "Flight ended early")
+                .font(.largeTitle.weight(.heavy))
+                .multilineTextAlignment(.center)
+            Text(focusText)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Palette.inkSoft)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    /// "25 min to study", or what was managed of it.
+    private var focusText: String {
+        let time = LogbookFormat.duration(entry.flownSeconds)
+        guard let activity = entry.booking.activity else { return "\(time) of focus" }
+        return "\(time) to \(activity.phrase)"
+    }
+
     private var stamp: some View {
         ZStack {
             Circle()
@@ -544,7 +580,7 @@ struct ArrivalSummaryView: View {
                 .padding(10)
             VStack(spacing: 2) {
                 Text(entry.completed ? "ARRIVED" : "DIVERTED")
-                    .font(.system(size: 22, weight: .black, design: .serif))
+                    .font(.system(size: 22, weight: .black))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 Text(entry.booking.destinationCode)
@@ -565,11 +601,26 @@ struct ArrivalSummaryView: View {
 
     private var flightCard: some View {
         let booking = entry.booking
-        return VStack(spacing: 12) {
-            if let plane = LogbookFormat.plane(named: booking.planeName) {
-                AircraftPicture(plane: plane)
-                    .frame(height: 90)
-                    .accessibilityHidden(true)
+        return VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Text(booking.originCode)
+                Image(systemName: "airplane")
+                    .font(.title3)
+                    .foregroundStyle(Palette.inkSoft)
+                Text(booking.destinationCode)
+                Spacer(minLength: 8)
+                StatusTag(text: entry.completed ? "Landed" : "Ended early",
+                          fill: entry.completed ? Palette.good : Palette.live)
+            }
+            .font(.title.weight(.heavy))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            if let activity = booking.activity {
+                HStack {
+                    Text("Activity").foregroundStyle(Palette.inkSoft)
+                    Spacer(minLength: 8)
+                    ActivityBadge(activity: activity)
+                }
             }
             LogbookSummaryRow(title: "Focused", value: entry.completed
                               ? LogbookFormat.duration(entry.flownSeconds)
@@ -584,7 +635,7 @@ struct ArrivalSummaryView: View {
                 LogbookSummaryRow(title: "Seat", value: booking.seat, symbol: "carseat.right.fill")
             }
         }
-        .padding(16)
+        .padding(20)
         .surface(Palette.card, radius: UIStyle.cardRadius)
     }
 
@@ -629,10 +680,10 @@ private struct LogbookTotalCell: View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
                 if let symbol {
-                    Image(systemName: symbol).foregroundStyle(Palette.brassText)
+                    Image(systemName: symbol).foregroundStyle(Palette.accentText)
                 }
                 Text(value)
-                    .font(.system(.headline, design: .serif, weight: .bold).monospacedDigit())
+                    .font(.headline.weight(.heavy).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }

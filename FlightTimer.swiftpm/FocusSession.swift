@@ -107,7 +107,8 @@ final class FocusSession {
         guard let center = Self.notificationCenter else { return }
         let content = UNMutableNotificationContent()
         content.title = "Please return to your seat"
-        content.body = "Flight \(booking.flightNumber) to \(booking.destinationCity) is still in the air. Come back to keep focusing."
+        let task = booking.activity?.phrase ?? "keep focusing"
+        content.body = "Flight \(booking.flightNumber) to \(booking.destinationCity) is still in the air. Come back to \(task)."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
         center.add(UNNotificationRequest(identifier: Self.reminderID, content: content, trigger: trigger))
@@ -120,112 +121,131 @@ final class FocusSession {
 
 // MARK: - In-flight display
 
-/// Replaces the setup panel while a focus flight is in the air: big countdown, stage, progress.
+/// The panel over the picture while a focus flight is in the air: what you're doing, a big
+/// countdown and the route. Tap the arrow for the instruments.
 @MainActor
 struct FocusHUD: View {
     let session: FocusSession
     let model: FlightModel
     let blocker: AppBlocker
-    var isSidebar = false
     let onEnd: () -> Void
 
     @State private var confirmEnd = false
+    @AppStorage("showInstruments") private var showInstruments = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var isRoomy: Bool { isSidebar && verticalSizeClass != .compact }
-    private var tint: Color { model.plane.tint }
+    init(session: FocusSession, model: FlightModel, blocker: AppBlocker, onEnd: @escaping () -> Void) {
+        self.session = session
+        self.model = model
+        self.blocker = blocker
+        self.onEnd = onEnd
+    }
+
+    private var isLandscapePhone: Bool { verticalSizeClass == .compact }
+    /// The panel shares the height with the map here, so it keeps to the essentials.
+    private var isNarrow: Bool { horizontalSizeClass != .regular && !isLandscapePhone }
+
     private var arrivalTime: String {
         Date.now.addingTimeInterval(model.remainingSeconds).formatted(date: .omitted, time: .shortened)
     }
 
-    init(session: FocusSession, model: FlightModel, blocker: AppBlocker, isSidebar: Bool = false,
-         onEnd: @escaping () -> Void) {
-        self.session = session
-        self.model = model
-        self.blocker = blocker
-        self.isSidebar = isSidebar
-        self.onEnd = onEnd
-    }
-
     var body: some View {
-        let state = model.state
-        VStack(alignment: .leading, spacing: isRoomy ? 18 : 12) {
-            header
-            countdown
-            FlightTrack(progress: model.progress, tint: tint.legible,
-                        from: model.origin.code, to: model.destination.code)
-            if isSidebar { PhaseSteps(phase: state.phase, tint: tint.strongFill) }
-            instruments(state)
-            if isSidebar {
-                focusStatus
-                endButton
-            } else {
-                // One row on iPhone: the picture needs the height.
-                HStack(spacing: 10) {
-                    focusStatus
-                    endButton
+        Group {
+            if isLandscapePhone {
+                // Scrolls only when the open instruments don't fit.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }.scrollIndicators(.hidden)
                 }
+            } else {
+                content
             }
         }
-        .padding(isRoomy ? 22 : 16)
-        .panelSurface(isSidebar: isSidebar)
-        .dynamicTypeSize(UIStyle.typeLimit(sidebar: isSidebar))
-        .padding(.horizontal, isSidebar ? 14 : 10)
-        .padding(.bottom, 4)
-        .environment(\.colorScheme, .dark)          // dim, like a flight deck
-        .sensoryFeedback(.impact(weight: .light), trigger: state.phase)
+        .foregroundStyle(.white)
+        .darkPanel()
+        .dynamicTypeSize(UIStyle.overMapType)
+        .sensoryFeedback(.impact(weight: .light), trigger: model.state.phase)
+        .confirmationDialog("End this flight early?", isPresented: $confirmEnd, titleVisibility: .visible) {
+            Button("End flight", role: .destructive) { onEnd() }
+            Button("Keep flying", role: .cancel) {}
+        } message: {
+            Text("It will be saved in your logbook as ended early.")
+        }
     }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            countdown
+            FlightTrack(progress: model.progress, from: model.origin.code, to: model.destination.code)
+            if showInstruments { instruments }
+            footer
+        }
+        .padding(18)
+    }
+
+    // MARK: Always visible
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(session.booking?.flightNumber ?? "")
-                .font(.system(.subheadline, design: .serif, weight: .bold))
-                .foregroundStyle(Palette.cream)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(tint.strongFill, in: Capsule())
-            Text(model.plane.name)
-                .font(.subheadline)
-                .foregroundStyle(Palette.inkSoft)
-                .lineLimit(1)
-            Spacer()
-            if let seat = session.booking?.seat, !seat.isEmpty {
-                Label(seat, systemImage: "carseat.right.fill")
-                    .font(.subheadline.weight(.semibold))
+            if let activity = session.booking?.activity {
+                ActivityBadge(activity: activity)
+            } else {
+                Text(session.booking?.flightNumber ?? "").font(.subheadline.weight(.bold))
             }
+            if session.distractions > 0 { interruptions }
+            Spacer(minLength: 4)
+            Button {
+                withAnimation(reduceMotion ? nil : .snappy) { showInstruments.toggle() }
+            } label: {
+                Image(systemName: showInstruments ? "chevron.down" : "chevron.up")
+                    .font(.subheadline.weight(.bold))
+                    .frame(width: 44, height: 36)
+                    .background(Palette.fill, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(showInstruments ? "Hide the instruments" : "Show the instruments")
         }
+    }
+
+    private var interruptions: some View {
+        Label("\(session.distractions)", systemImage: "bell.badge.fill")
+            .font(.caption.weight(.bold).monospacedDigit())
+            .foregroundStyle(Palette.amber)
+            .accessibilityLabel(session.distractions == 1 ? "1 interruption" : "\(session.distractions) interruptions")
     }
 
     private var countdown: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("TIME TO GATE")
-                .font(.caption2.weight(.bold))
-                .tracking(1.5)
-                .foregroundStyle(Palette.inkSoft)
             Text(Format.clock(model.remainingSeconds))
-                .font(.system(size: isRoomy ? 72 : 50, weight: .bold, design: .serif).monospacedDigit())
+                .font(.system(size: isLandscapePhone ? 54 : 68, weight: .heavy).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            Text("\(model.destination.place) at \(arrivalTime)")
-                .font(.subheadline)
+            Text("until \(model.destination.place), \(arrivalTime)")
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Palette.inkSoft)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func instruments(_ state: FlightProfile.State) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(stageText(state.phase), systemImage: state.phase.symbol)
-                .font(.system(.headline, design: .serif, weight: .bold))
-                .foregroundStyle(tint.legible)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            HStack(spacing: 8) {
-                StatTile(label: "Altitude", value: state.altitudeM < 15 ? "Ground" : Format.altitude(state.altitudeM))
-                StatTile(label: "Speed", value: "\(Int(state.speedKmh.rounded()).formatted()) km/h")
+    private var footer: some View {
+        let phase = model.state.phase
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                Label(stageText(phase), systemImage: phase.symbol)
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 gearLights
             }
+            Spacer(minLength: 4)
+            Button("End", role: .destructive) { confirmEnd = true }
+                .buttonStyle(QuietButtonStyle(color: Palette.badText, height: 44))
+                .accessibilityLabel("End flight early")
         }
     }
 
@@ -242,92 +262,81 @@ struct FocusHUD: View {
 
     /// Three lights, as on a real flight deck: green = down and locked, amber = moving, dark = up.
     private var gearLights: some View {
-        let fixed = Aircraft3D.hasFixedGear(model.plane)
-        let gear = fixed ? 1 : model.gearAmount
-        let color: Color = gear >= 1 ? Color(red: 0.45, green: 0.80, blue: 0.55)
-            : (gear > 0 ? Color(red: 0.93, green: 0.68, blue: 0.32) : Palette.cream.opacity(0.18))
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Gear")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Palette.inkSoft)
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Circle().fill(color).frame(width: 11, height: 11)
-                        .shadow(color: gear > 0 ? color.opacity(0.9) : .clear, radius: 4)
-                }
+        let gear = Aircraft3D.hasFixedGear(model.plane) ? 1 : model.gearAmount
+        let color: Color = gear >= 1 ? Palette.goodText : (gear > 0 ? Palette.amber : Color.white.opacity(0.25))
+        return HStack(spacing: 5) {
+            ForEach(0..<3, id: \.self) { _ in
+                Circle()
+                    .fill(color)
+                    .frame(width: 9, height: 9)
+                    .shadow(color: gear > 0 ? color.opacity(0.9) : Color.clear, radius: 4)
             }
-            .frame(height: 20)
+            Text(gear >= 1 ? "Gear down" : (gear > 0 ? "Gear moving" : "Gear up"))
+                .font(.caption)
+                .foregroundStyle(Palette.inkSoft)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .tileSurface()
-        .accessibilityElement()
-        .accessibilityLabel(gear >= 1 ? "Landing gear down" : (gear > 0 ? "Landing gear moving" : "Landing gear up"))
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Instruments
+
+    private var instruments: some View {
+        let state = model.state
+        return VStack(alignment: .leading, spacing: 14) {
+            if !isNarrow { PhaseSteps(phase: state.phase) }
+            HStack(spacing: 10) {
+                StatTile(label: "Altitude", value: state.altitudeM < 15 ? "Ground" : Format.altitude(state.altitudeM))
+                StatTile(label: "Speed", value: "\(Int(state.speedKmh.rounded()).formatted()) km/h")
+            }
+            HStack(spacing: 10) {
+                StatTile(label: "Flight", value: session.booking?.flightNumber ?? "—")
+                StatTile(label: "Seat", value: seatText)
+            }
+            if !isNarrow { StatTile(label: "Aircraft", value: model.plane.name) }
+            focusStatus
+        }
+        .transition(.opacity)
+    }
+
+    private var seatText: String {
+        guard let seat = session.booking?.seat, !seat.isEmpty else { return "—" }
+        return seat
     }
 
     private var focusStatus: some View {
-        HStack(spacing: 8) {
-            Image(systemName: blocker.isShielding ? "lock.shield.fill" : "moon.fill")
-                .foregroundStyle(blocker.isShielding ? Palette.greenText : Palette.inkSoft)
-            Text(blocker.isShielding ? "Distracting apps are blocked" : "Stay in the app to keep focusing")
-                .font(.caption)
-                .foregroundStyle(Palette.inkSoft)
-                .lineLimit(2)
-            Spacer(minLength: 4)
-            if session.distractions > 0 {
-                Label("\(session.distractions)", systemImage: "bell.badge.fill")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .accessibilityLabel(session.distractions == 1 ? "1 interruption" : "\(session.distractions) interruptions")
-                    .foregroundStyle(Palette.brassText)
-            }
-        }
-    }
-
-    private var endButton: some View {
-        Button(role: .destructive) {
-            confirmEnd = true
-        } label: {
-            Text(isSidebar ? "End flight early" : "End early")
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .frame(maxWidth: isSidebar ? .infinity : nil)
-        }
-        .buttonStyle(QuietButtonStyle(color: Palette.burgundyText))
-        .confirmationDialog("End this flight early?", isPresented: $confirmEnd, titleVisibility: .visible) {
-            Button("End flight", role: .destructive) { onEnd() }
-            Button("Keep flying", role: .cancel) {}
-        } message: {
-            Text("It will be saved in your logbook as ended early.")
-        }
+        Label(blocker.isShielding ? "Distracting apps are blocked" : "Stay in the app to keep focusing",
+              systemImage: blocker.isShielding ? "lock.shield.fill" : "moon.fill")
+            .font(.caption)
+            .foregroundStyle(Palette.inkSoft)
+            .lineLimit(2)
     }
 }
 
 /// The route as a line, with the plane sliding along it.
 struct FlightTrack: View {
     let progress: Double
-    let tint: Color
     let from: String
     let to: String
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(from).font(.system(.headline, design: .serif, weight: .bold))
+            Text(from)
             GeometryReader { geo in
                 let x = geo.size.width * min(1, max(0, progress))
                 let y = geo.size.height / 2
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Palette.cream.opacity(0.2)).frame(height: 4)
-                    Capsule().fill(tint).frame(width: max(4, x), height: 4)
+                    Capsule().fill(Color.white.opacity(0.25)).frame(height: 4)
+                    Capsule().fill(Palette.amber).frame(width: max(4, x), height: 4)
                     Image(systemName: "airplane")
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Palette.cream)
-                        .shadow(color: tint, radius: 6)
                         .position(x: min(max(x, 9), max(9, geo.size.width - 9)), y: y)
                 }
             }
             .frame(height: 24)
-            Text(to).font(.system(.headline, design: .serif, weight: .bold))
+            Text(to)
         }
+        .font(.headline.weight(.heavy))
+        .foregroundStyle(.white)
         .lineLimit(1)
         .accessibilityElement()
         .accessibilityLabel("\(from) to \(to), \(Int(progress * 100)) percent of the way")
@@ -337,7 +346,6 @@ struct FlightTrack: View {
 /// The stages of the flight, with the current one lit up.
 struct PhaseSteps: View {
     let phase: FlightPhase
-    let tint: Color
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -356,33 +364,37 @@ struct PhaseSteps: View {
         }
     }
 
-    init(phase: FlightPhase, tint: Color) {
+    init(phase: FlightPhase) {
         self.phase = phase
-        self.tint = tint
     }
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(0..<PhaseSteps.steps.count, id: \.self) { i in
-                let step = PhaseSteps.steps[i]
-                VStack(spacing: 5) {
-                    Image(systemName: i < current ? "checkmark" : step.symbol)
-                        .font(.footnote.weight(.bold))
-                        .frame(width: 34, height: 34)
-                        .background(i == current ? tint : Palette.cream.opacity(i < current ? 0.2 : 0.07), in: Circle())
-                        .overlay { Circle().strokeBorder(i == current ? Palette.brass : Color.clear, lineWidth: 1) }
-                    Text(step.name)
-                        .font(.caption2.weight(i == current ? .bold : .regular))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                .foregroundStyle(i <= current ? Palette.ink : Palette.inkSoft)
-                .frame(maxWidth: .infinity)
+                stepView(i)
             }
         }
         .animation(reduceMotion ? nil : .snappy, value: current)
         .accessibilityElement()
         .accessibilityLabel("Stage: \(PhaseSteps.steps[current].name)")
+    }
+
+    private func stepView(_ i: Int) -> some View {
+        let step = PhaseSteps.steps[i]
+        let isCurrent = i == current
+        return VStack(spacing: 5) {
+            Image(systemName: i < current ? "checkmark" : step.symbol)
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(isCurrent ? Palette.onAmber : Color.white)
+                .frame(width: 34, height: 34)
+                .background(isCurrent ? Palette.amber : Color.white.opacity(i < current ? 0.22 : 0.08), in: Circle())
+            Text(step.name)
+                .font(.caption2.weight(isCurrent ? .bold : .regular))
+                .foregroundStyle(isCurrent ? Color.white : Palette.inkSoft)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -416,7 +428,9 @@ struct FocusSettingsSheet: View {
 
                 Section {
                     Toggle(isOn: $cabinSound) { Label("Cabin sound", systemImage: "speaker.wave.2.fill") }
+                        .tint(Palette.amber)
                     Toggle(isOn: $keepAwake) { Label("Keep screen on during flights", systemImage: "sun.max.fill") }
+                        .tint(Palette.amber)
                 } header: {
                     SectionTitle("In flight")
                 } footer: {
@@ -427,6 +441,7 @@ struct FocusSettingsSheet: View {
 
                 Section {
                     Toggle(isOn: $blockApps) { Label("Block apps during flights", systemImage: "lock.shield.fill") }
+                        .tint(Palette.amber)
                     switch blocker.status {
                     case .approved:
                         Button {
@@ -444,13 +459,13 @@ struct FocusSettingsSheet: View {
                             }
                         } label: {
                             HStack {
-                                Text("Allow Screen Time access")
+                                Text("Allow Screen Time access").fontWeight(.semibold)
                                 if asking { Spacer(); ProgressView() }
                             }
                         }
                     case .denied:
                         Label("Screen Time access isn't available", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(Palette.burgundyText)
+                            .foregroundStyle(Palette.badText)
                         Button("Try again") {
                             Task { await blocker.requestAuthorization() }
                         }
@@ -462,7 +477,7 @@ struct FocusSettingsSheet: View {
                 }
                 .listRowBackground(Palette.card)
             }
-            .houseSheet("Settings")
+            .sheetStyle("Settings", large: true)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
