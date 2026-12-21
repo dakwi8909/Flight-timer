@@ -237,7 +237,7 @@ enum FlightWorld {
         material.diffuse.mipFilter = .linear
         material.diffuse.maxAnisotropy = 8
         geometry.materials = [material]
-        let node = layer(SCNNode(geometry: geometry), -100)
+        let node = layer(SCNNode(geometry: geometry), -120)
         // The bottom layer does fill the depth buffer, so the sky can never cover it.
         material.writesToDepthBuffer = true
         return node
@@ -350,6 +350,30 @@ enum FlightWorld {
 
     // MARK: Airport
 
+    /// Swaps the made-up grass and trees for a faint grain over the satellite picture, so the
+    /// ground still rushes past close to the wheels, where the picture is soft.
+    static func usePhotoGround(_ airport: SCNNode) {
+        airport.childNode(withName: "trees", recursively: false)?.isHidden = true
+        guard let lawn = airport.childNode(withName: "lawn", recursively: false),
+              let material = lawn.geometry?.firstMaterial else { return }
+        material.diffuse.contents = grain
+        material.blendMode = .alpha
+    }
+
+    private static let grain: UIImage = {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { ctx in
+            var rng = SceneryRandom(13)
+            for _ in 0..<7_000 {
+                let light = rng.next(0, 1) > 0.5
+                UIColor(white: light ? 1 : 0, alpha: CGFloat(rng.next(0.03, 0.14))).setFill()
+                ctx.fill(CGRect(x: rng.next(0, 508), y: rng.next(0, 508), width: rng.next(1, 5), height: rng.next(1, 5)))
+            }
+        }
+    }()
+
     /// The curve the plane taxis along, as (x, z) points: off the apron, then onto the runway
     /// (or the same thing in reverse after landing).
     static func taxiCurve(_ s: RunwaySpec, straight: Double = 260) -> [(x: Double, z: Double)] {
@@ -368,7 +392,9 @@ enum FlightWorld {
         let mid = -len / 2
 
         // Grass, tarmac and shoulders.
-        root.addChildNode(layer(tiled(x: 0, z: mid, width: 1_500, length: len + 1_600, tile: 60, material: matte(grass)), -98))
+        let lawn = layer(tiled(x: 0, z: mid, width: 1_500, length: len + 1_600, tile: 60, material: matte(grass)), -98)
+        lawn.name = "lawn"
+        root.addChildNode(lawn)
         var shoulder = MeshBuilder()
         shoulder.flat(x: 0, z: mid, width: s.width + 14, length: len + 120)
         root.addChildNode(layer(shoulder.node(matte(UIColor(white: 0.30, alpha: 1))), -96))
@@ -562,7 +588,9 @@ enum FlightWorld {
             tree.scale = SCNVector3(Float(k), Float(k), Float(k))
             trees.addChildNode(tree)
         }
-        root.addChildNode(trees.flattenedClone())
+        let wood = trees.flattenedClone()
+        wood.name = "trees"
+        root.addChildNode(wood)
     }
 
     // MARK: Clouds

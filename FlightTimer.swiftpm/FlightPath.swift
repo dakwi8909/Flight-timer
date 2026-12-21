@@ -17,6 +17,11 @@ struct FlightPath {
     /// Runway lengths in km, 0 if we don't know them.
     let departureRunwayKm: Double
     let arrivalRunwayKm: Double
+    /// Where each runway starts and the way it points, in compass degrees.
+    let departureThreshold: CLLocationCoordinate2D
+    let departureHeading: Double
+    let arrivalThreshold: CLLocationCoordinate2D
+    let arrivalHeading: Double
 
     init(from origin: Airport, to destination: Airport, plane: Plane) {
         let perf = plane.performance
@@ -98,6 +103,10 @@ struct FlightPath {
         arrivalRunway = arr?.ident
         departureRunwayKm = dep?.lengthKm ?? 0
         arrivalRunwayKm = arr?.lengthKm ?? 0
+        departureThreshold = depThreshold
+        departureHeading = depHeading
+        arrivalThreshold = arrThreshold
+        arrivalHeading = arrHeading
     }
 
     /// Where the plane waits before taxiing: the airport's reference point, but no

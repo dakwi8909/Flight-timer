@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneKit
+import CoreLocation
 import UIKit
 import QuartzCore
 import simd
@@ -86,6 +87,7 @@ final class FlightSceneController: NSObject {
     private let world = SCNNode()          // metres, scaled down to plane lengths
     private let ground = FlightWorld.makeGround()
     private let clouds = SCNNode()
+    private lazy var photos = GroundPhotos(world: world, view: view)
     private let holder = SCNNode()         // turns about the main wheels
     private let camera = SCNNode()
     private let sun = SCNNode()
@@ -99,6 +101,11 @@ final class FlightSceneController: NSObject {
     private var planeNode = SCNNode()
     private var wheels: [SCNNode] = []
     private var wheelAngle = 0.0
+    /// Which way the scene faces, in compass degrees, eased through the turns.
+    private var facing: Double?
+    /// Metres flown east and north, for the painted countryside and the clouds.
+    private var drift = (east: 0.0, north: 0.0)
+    private var lastTravelled: Double?
     private var lastSpot: (along: Double, across: Double)?
     private var gearShown = -1.0
     private var wingShown = (flaps: -1.0, spoilers: -1.0)
@@ -155,6 +162,7 @@ final class FlightSceneController: NSObject {
     func stop() {
         link?.invalidate()       // also lets go of this controller
         link = nil
+        photos.stop()
         view.scene = nil
     }
 
@@ -250,8 +258,7 @@ final class FlightSceneController: NSObject {
             node.renderingOrder = 10
             node.opacity = wisp ? 0.35 : 0.9
             clouds.addChildNode(node)
-            var x = rng.next(-span, span)
-            if wisp, abs(x) < 350 { x += x < 0 ? -350 : 350 }        // never straight through the cabin
+            let x = rng.next(-span, span)
             let y = wisp ? rng.next(-420, 260) : rng.next(1_500, 2_700)
             cloudData.append((node: node, x: x, y: y, z: rng.next(-span, span), span: span, wisp: wisp))
         }
@@ -332,6 +339,9 @@ final class FlightSceneController: NSObject {
         var yaw = 0.0
         var arriving = false
         var nearAirport = true
+        /// The real spot this is on the globe (on the runway's centre line when on the ground).
+        var spot = CLLocationCoordinate2D()
+        var heading = 0.0
     }
 
     private static let lineUp = 25.0          // the taxiway joins this far along the runway
@@ -387,6 +397,24 @@ final class FlightSceneController: NSObject {
         // The arrival runway has its own zero; keep the countryside continuous.
         let airKm: Double = model.profile.totalDistanceKm - model.path.taxiOutKm - model.path.taxiInKm - rollKm
         p.travelled = p.arriving ? p.along + start - Self.touchdown + airKm * 1000 : p.along
+
+        // On the globe. The painted runway starts at the real threshold, but the path measures
+        // from where the takeoff run begins or the wheels touch, so shift by the difference;
+        // far from the airport it no longer matters and fades away.
+        let path = model.path
+        let runwayStart = p.arriving ? path.arrivalThreshold : path.departureThreshold
+        let runwayHeading = p.arriving ? path.arrivalHeading : path.departureHeading
+        if s.phase.isOnGround {
+            p.heading = runwayHeading
+            p.spot = Geo.destination(from: runwayStart, bearing: runwayHeading, km: p.along / 1000)
+        } else {
+            let km = s.fraction * path.lengthKm
+            let away = p.arriving ? toTouchdown : flown
+            let fade = min(1, max(0, 1 - (away - 10_000) / 35_000))
+            let shift = (p.arriving ? Self.touchdown : start) * fade
+            p.heading = path.heading(atKm: km)
+            p.spot = Geo.destination(from: path.coordinate(atKm: km), bearing: runwayHeading, km: shift / 1000)
+        }
         return p
     }
 
@@ -414,6 +442,52 @@ final class FlightSceneController: NSObject {
         let node = FlightWorld.makeAirport(spec, arrival: p.arriving)
         world.addChildNode(node)
         airport = node
+        photos.dress(node, threshold: p.arriving ? path.arrivalThreshold : path.departureThreshold,
+                     heading: p.arriving ? path.arrivalHeading : path.departureHeading,
+                     length: spec.length, busy: p.arriving ? rollOut : Self.photoStart)
+    }
+
+    /// Middle of the sharpest picture at the departure airport, metres along the runway.
+    static let photoStart = 450.0
+
+    /// Turns the scene with the plane's course, and puts the airport, the satellite pictures
+    /// and the painted fields where they belong.
+    private func placeWorld(_ p: Place, onGround: Bool, dt: Double) {
+        var heading = facing ?? p.heading
+        var turn = (p.heading - heading).truncatingRemainder(dividingBy: 360)
+        if turn > 180 { turn -= 360 } else if turn < -180 { turn += 360 }
+        if onGround || dt == 0 || abs(turn) > 45 {
+            heading = p.heading
+        } else {
+            heading += turn * (1 - exp(-dt * 2))          // the path turns in small steps
+        }
+        facing = heading
+
+        if let airport {
+            if onGround {
+                airport.position = SCNVector3(0, 0, Float(p.along))
+                airport.eulerAngles.y = 0
+            } else {
+                let path = model.path
+                GroundPhotos.put(airport, at: p.arriving ? path.arrivalThreshold : path.departureThreshold,
+                                 facing: p.arriving ? path.arrivalHeading : path.departureHeading,
+                                 seenFrom: p.spot, heading: heading)
+            }
+        }
+        photos.update(place: p.spot, heading: heading, height: p.height, clock: clock,
+                      longFlight: model.flightSeconds > 3 * 3600)
+
+        // The painted fields and clouds repeat, so only the distance matters. 48 km is a whole
+        // number of every pattern: nothing jumps when it wraps.
+        let h: Double = heading * Double.pi / 180
+        let moved = p.travelled - (lastTravelled ?? p.travelled)
+        lastTravelled = p.travelled
+        drift.east = (drift.east + moved * sin(h)).truncatingRemainder(dividingBy: 48_000)
+        drift.north = (drift.north + moved * cos(h)).truncatingRemainder(dividingBy: 48_000)
+        let e: Double = drift.east.truncatingRemainder(dividingBy: FlightWorld.fieldTile)
+        let n: Double = drift.north.truncatingRemainder(dividingBy: FlightWorld.fieldTile)
+        ground.position = SCNVector3(Float(n * sin(h) - e * cos(h)), 0, Float(e * sin(h) + n * cos(h)))
+        ground.eulerAngles.y = Float(h)
     }
 
     // MARK: Every frame
@@ -431,11 +505,8 @@ final class FlightSceneController: NSObject {
         let k = Float(1 / L)
         world.scale = SCNVector3(k, k, k)
         // The plane stays put and the world moves past it, so nothing jitters far from home.
-        // A whole number of field and cloud patterns, so neither jumps when it wraps.
-        let travelled = p.travelled.truncatingRemainder(dividingBy: 4_800_000)
         world.position = SCNVector3(Float(-p.across / L), Float(-p.height / L), 0)
-        airport?.position = SCNVector3(0, 0, Float(p.along))
-        ground.position = SCNVector3(0, 0, Float(travelled.truncatingRemainder(dividingBy: FlightWorld.fieldTile)))
+        placeWorld(p, onGround: state.phase.isOnGround, dt: dt)
 
         // Attitude, eased so changes of phase never jump.
         let ease = dt == 0 ? 1 : 1 - exp(-dt * 3)
@@ -472,30 +543,40 @@ final class FlightSceneController: NSObject {
         trails.opacity = CGFloat(min(1, max(0, (p.height - 8_000) / 1_500)))
         trails.isHidden = p.height < 8_000
 
-        moveClouds(height: p.height, along: travelled)
+        moveClouds(height: p.height)
         updateLight(height: p.height, length: L)
         aim(p, state: state, time: time, gear: gear, dt: dt)
     }
 
-    private func moveClouds(height: Double, along: Double) {
-        clouds.isHidden = false
+    private func moveClouds(height: Double) {
+        let h: Double = (facing ?? 0) * Double.pi / 180
+        let ch: Double = cos(h), sh: Double = sin(h)
+        func wrapped(_ v: Double, _ span: Double) -> Double {
+            var w = v.truncatingRemainder(dividingBy: span * 2)
+            if w > span { w -= span * 2 } else if w < -span { w += span * 2 }
+            return w
+        }
         for c in cloudData {
-            var z = (c.z + along).truncatingRemainder(dividingBy: c.span * 2)
-            if z > c.span { z -= c.span * 2 } else if z < -c.span { z += c.span * 2 }
+            // East and north of the plane, then turned to the way the scene faces.
+            let east = wrapped(c.x - drift.east, c.span), north = wrapped(c.z - drift.north, c.span)
+            let x: Double = east * ch - north * sh
+            let z: Double = -(east * sh + north * ch)
             let y = c.wisp ? height + c.y : c.y
-            c.node.position = SCNVector3(Float(c.x), Float(y), Float(z))
+            c.node.position = SCNVector3(Float(x), Float(y), Float(z))
             // Turn the flat puff towards the plane, tipping it back when seen from above.
-            let reach: Double = (c.x * c.x + z * z).squareRoot()
+            let reach: Double = (x * x + z * z).squareRoot()
             let tip = Float(max(-1.2, min(1.2, atan2(height - y, max(reach, 1)))))
-            let turn = Float(atan2(-c.x, -z))
+            let turn = Float(atan2(-x, -z))
             let upright = simd_quatf(angle: turn, axis: SIMD3<Float>(0, 1, 0))
             c.node.simdOrientation = upright * simd_quatf(angle: -tip, axis: SIMD3<Float>(1, 0, 0))
             if c.wisp {
                 c.node.isHidden = height < 3_500
             }
             // Fade in and out at the ends so they never pop.
-            let edge = 1 - abs(z) / c.span
-            c.node.opacity = CGFloat(min(1, max(0, edge * 5)) * (c.wisp ? 0.35 : 0.9))
+            let edge = 1 - max(abs(east), abs(north)) / c.span
+            // Wisps fade before they'd go straight through the cabin.
+            let near = c.wisp ? min(1, max(0, (reach - 250) / 300)) : 1
+            c.node.opacity = CGFloat(min(1, max(0, edge * 5)) * near * (c.wisp ? 0.35 : 0.9))
         }
     }
 
@@ -635,7 +716,7 @@ final class FlightSceneController: NSObject {
             let target = SCNVector3(0, 0.08, 0)
             camera.look(at: target, up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
             let away = Double(sqrt(eye.x * eye.x + eye.y * eye.y + eye.z * eye.z))
-let halfAngle: Double = atan(0.75 / max(away, 0.1))
+            let halfAngle: Double = atan(0.75 / max(away, 0.1))
             let towerFov: Double = halfAngle * 360 / Double.pi * zoom
             camera.camera?.fieldOfView = CGFloat(min(70.0, max(1.2, towerFov)))
             return
