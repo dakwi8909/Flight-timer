@@ -10,14 +10,11 @@ import UIKit
 final class FlightModel {
     /// Taxi, takeoff, climb, descent and landing, added on top of cruise time.
     static let groundAndClimbHours = 0.5
-    static let timeScales: [Double] = [1, 10, 60, 600, 3600]
 
     var origin: Airport { didSet { resetFlight() } }
     var destination: Airport { didSet { resetFlight() } }
     /// Changing the plane mid-flight keeps the plane where it is and recomputes the time left.
     var plane: Plane { didSet { rescheduleNotification() } }
-    /// How many seconds of flight pass per real second (1 = real time).
-    var timeScale: Double = 60 { didSet { rescheduleNotification() } }
 
     private(set) var progress: Double = 0
     private(set) var isRunning = false
@@ -25,8 +22,8 @@ final class FlightModel {
     private var lastTick: Date?
 
     init() {
-        origin = Airport.code("JFK")
-        destination = Airport.code("LHR")
+        origin = Airport.jfk
+        destination = Airport.lhr
         plane = Plane.all.first { $0.name == "Boeing 787-9" }!
     }
 
@@ -44,11 +41,8 @@ final class FlightModel {
 
     var flightSeconds: Double { flightHours * 3600 }
 
-    /// Flight time still to go, in flight seconds.
-    var remainingFlightSeconds: Double { max(0, (1 - progress) * flightSeconds) }
-
-    /// Real (wall-clock) seconds until landing at the current time scale.
-    var remainingRealSeconds: Double { remainingFlightSeconds / timeScale }
+    /// Seconds until landing. The timer always runs in real time.
+    var remainingSeconds: Double { max(0, (1 - progress) * flightSeconds) }
 
     var isBeyondRange: Bool { distanceKm > plane.rangeKm }
 
@@ -105,7 +99,7 @@ final class FlightModel {
         let total = flightSeconds
         guard total > 0 else { return }
         let dt = now.timeIntervalSince(last)
-        progress = min(1, progress + dt * timeScale / total)
+        progress = min(1, progress + dt / total)
         if progress >= 1 { land() }
     }
 
@@ -134,10 +128,10 @@ final class FlightModel {
         cancelNotification()
         guard isRunning else { return }
         tick()
-        let seconds = remainingRealSeconds
+        let seconds = remainingSeconds
         guard seconds > 1 else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Landed in \(destination.city)"
+        content.title = "Landed in \(destination.place)"
         content.body = "Your \(plane.name) from \(origin.code) has arrived at \(destination.code)."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
@@ -170,9 +164,5 @@ enum Format {
         let kmText = n.string(from: NSNumber(value: km)) ?? "\(Int(km))"
         let miText = n.string(from: NSNumber(value: km * 0.621371)) ?? ""
         return "\(kmText) km · \(miText) mi"
-    }
-
-    static func scale(_ s: Double) -> String {
-        s == 1 ? "Real" : "\(Int(s))×"
     }
 }

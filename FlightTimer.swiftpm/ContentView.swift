@@ -4,8 +4,10 @@ import Combine
 
 struct ContentView: View {
     @State private var model = FlightModel()
+    @State private var airports = AirportStore()
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var mapHeading: Double = 0
+    @State private var mapDistance: Double = 10_000_000
     @State private var followPlane = false
     @State private var satellite = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -29,6 +31,7 @@ struct ContentView: View {
             .onChange(of: model.origin) { fitRoute() }
             .onChange(of: model.destination) { fitRoute() }
             .onAppear { FlightModel.requestNotificationPermission() }
+            .task { await airports.load() }
     }
 
     // MARK: Layout
@@ -38,18 +41,25 @@ struct ContentView: View {
         if useSidebar {
             map.safeAreaInset(edge: .leading, spacing: 0) {
                 ScrollView {
-                    ControlPanel(model: model, isSidebar: true)
+                    ControlPanel(model: model, airports: airports, isSidebar: true)
                         .padding(.vertical, 10)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(width: horizontalSizeClass == .regular ? 400 : 360)
             }
         } else {
-            map.safeAreaInset(edge: .bottom) { ControlPanel(model: model) }
+            map.safeAreaInset(edge: .bottom) { ControlPanel(model: model, airports: airports) }
         }
     }
 
     // MARK: Map
+
+    /// Size of the plane on screen: bigger aircraft look bigger, and it grows a little as you zoom in.
+    private var planeIconSize: Double {
+        let byLength = 24 + 0.45 * model.plane.lengthM
+        let zoomBoost = min(2.2, max(1, 2_000_000 / max(mapDistance, 1)))
+        return byLength * zoomBoost
+    }
 
     private var map: some View {
         Map(position: $cameraPosition) {
@@ -57,7 +67,7 @@ struct ContentView: View {
                 // Planned great-circle route.
                 MapPolyline(coordinates: [model.origin.coordinate, model.destination.coordinate],
                             contourStyle: .geodesic)
-                    .stroke(.white.opacity(0.8),
+                    .stroke(.white.opacity(0.85),
                             style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [8, 6]))
 
                 // Part already flown.
@@ -75,9 +85,12 @@ struct ContentView: View {
 
             if model.isValidRoute {
                 Annotation(model.plane.name, coordinate: model.planeCoordinate, anchor: .center) {
-                    PlaneIcon(tint: model.plane.tint,
-                              // The SF Symbol points east, so subtract 90°; also undo any map rotation.
-                              rotation: model.planeHeading - 90 - mapHeading)
+                    AircraftView(spec: model.plane.shape, tint: model.plane.tint)
+                        .frame(width: planeIconSize, height: planeIconSize)
+                        // The drawing points north; turn it to the heading, undoing any map rotation.
+                        .rotationEffect(.degrees(model.planeHeading - mapHeading))
+                        // Shadow on the ground makes it look like it is flying.
+                        .shadow(color: .black.opacity(0.35), radius: 2, x: 5, y: 7)
                 }
                 .annotationTitles(.hidden)
             }
@@ -89,6 +102,7 @@ struct ContentView: View {
         }
         .onMapCameraChange(frequency: .continuous) { context in
             mapHeading = context.camera.heading
+            mapDistance = context.camera.distance
         }
     }
 
@@ -118,7 +132,7 @@ struct ContentView: View {
     @ViewBuilder
     private var landedBanner: some View {
         if model.hasLanded {
-            Label("Landed in \(model.destination.city) (\(model.destination.code))",
+            Label("Landed in \(model.destination.place) (\(model.destination.code))",
                   systemImage: "airplane.arrival")
                 .font(.headline)
                 .padding(.horizontal, 16)
@@ -132,7 +146,7 @@ struct ContentView: View {
 
     private func centerOnPlane() {
         cameraPosition = .camera(MapCamera(centerCoordinate: model.planeCoordinate,
-                                           distance: 3_000_000,
+                                           distance: min(mapDistance, 3_000_000),
                                            heading: mapHeading,
                                            pitch: 0))
     }
@@ -143,31 +157,24 @@ struct ContentView: View {
     }
 }
 
-struct PlaneIcon: View {
-    let tint: Color
-    let rotation: Double
-
-    var body: some View {
-        Image(systemName: "airplane")
-            .font(.system(size: 26, weight: .bold))
-            .foregroundStyle(tint)
-            .shadow(color: .black.opacity(0.5), radius: 2, x: 1, y: 1)
-            .rotationEffect(.degrees(rotation))
-            .padding(6)
-            .background(Circle().fill(.white.opacity(0.85)))
-            .overlay(Circle().stroke(tint, lineWidth: 2))
-    }
-}
-
-// MARK: - Bottom panel
+// MARK: - Bottom / side panel
 
 struct ControlPanel: View {
     @Bindable var model: FlightModel
+    let airports: AirportStore
     var isSidebar = false
+
+    @State private var choosing: Choosing?
+
+    enum Choosing: String, Identifiable {
+        case from = "From", to = "To"
+        var id: String { rawValue }
+    }
 
     var body: some View {
         VStack(spacing: 12) {
             routePickers
+            if isSidebar { currentPlane }
             planePicker
             stats
             ProgressView(value: model.progress)
@@ -179,36 +186,42 @@ struct ControlPanel: View {
         .shadow(color: .black.opacity(isSidebar ? 0.15 : 0), radius: 10)
         .padding(.horizontal, isSidebar ? 14 : 10)
         .padding(.bottom, 4)
+        .sheet(item: $choosing) { which in
+            AirportPickerSheet(title: which == .from ? "Fly from" : "Fly to",
+                               store: airports,
+                               selection: which == .from ? $model.origin : $model.destination)
+        }
     }
+
+    // MARK: Route
 
     private var routePickers: some View {
         HStack {
-            airportMenu(title: "From", selection: $model.origin)
+            airportButton(.from, model.origin)
             Button {
                 model.swapAirports()
             } label: {
                 Image(systemName: "arrow.left.arrow.right.circle.fill")
                     .font(.title2)
             }
-            airportMenu(title: "To", selection: $model.destination)
+            .accessibilityLabel("Swap airports")
+            airportButton(.to, model.destination)
         }
     }
 
-    private func airportMenu(title: String, selection: Binding<Airport>) -> some View {
-        Menu {
-            Picker(title, selection: selection) {
-                ForEach(Airport.all) { airport in
-                    Text("\(airport.city) (\(airport.code))").tag(airport)
-                }
-            }
+    private func airportButton(_ which: Choosing, _ airport: Airport) -> some View {
+        Button {
+            choosing = which
         } label: {
             VStack(spacing: 2) {
-                Text(title.uppercased())
+                Text(which.rawValue.uppercased())
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text(selection.wrappedValue.code)
+                Text(airport.code)
                     .font(.title.weight(.bold).monospaced())
-                Text(selection.wrappedValue.city)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text(airport.place)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -218,6 +231,24 @@ struct ControlPanel: View {
             .background(Color(.systemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
         }
         .foregroundStyle(.primary)
+    }
+
+    // MARK: Planes
+
+    private var currentPlane: some View {
+        HStack(spacing: 14) {
+            AircraftView(spec: model.plane.shape, tint: model.plane.tint)
+                .frame(width: 72, height: 72)
+                .rotationEffect(.degrees(45))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.plane.name).font(.headline)
+                Text(model.plane.kind).font(.subheadline).foregroundStyle(.secondary)
+                Text("\(Int(model.plane.cruiseKmh)) km/h · \(model.plane.seats) seats · \(Int(model.plane.rangeKm).formatted()) km range")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     @ViewBuilder
@@ -249,23 +280,24 @@ struct ControlPanel: View {
         return Button {
             withAnimation { model.plane = plane }
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Image(systemName: "airplane")
-                        .foregroundStyle(plane.tint)
+            HStack(spacing: 6) {
+                AircraftView(spec: plane.shape, tint: plane.tint)
+                    .frame(width: 34, height: 34)
+                    .rotationEffect(.degrees(90))
+                VStack(alignment: .leading, spacing: 2) {
                     Text(plane.name)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                    Text("\(plane.kind) · \(Int(plane.cruiseKmh)) km/h")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Text("\(plane.kind) · \(Int(plane.cruiseKmh)) km/h")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
             }
             .frame(maxWidth: isSidebar ? .infinity : nil, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(
                 RoundedRectangle(cornerRadius: 10)
                     .fill(selected ? plane.tint.opacity(0.25) : Color.secondary.opacity(0.1))
@@ -278,6 +310,8 @@ struct ControlPanel: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: Stats
+
     private var stats: some View {
         VStack(spacing: 6) {
             HStack(alignment: .top) {
@@ -285,10 +319,10 @@ struct ControlPanel: View {
                 stat("Flight time", model.isValidRoute ? Format.hoursMinutes(model.flightHours) : "—")
             }
             HStack(alignment: .top) {
-                stat("Time left", model.isValidRoute ? Format.clock(model.remainingRealSeconds) : "—",
+                stat("Time left", model.isValidRoute ? Format.clock(model.remainingSeconds) : "—",
                      big: true)
                 stat("Lands at", model.isValidRoute
-                     ? Date.now.addingTimeInterval(model.remainingRealSeconds)
+                     ? Date.now.addingTimeInterval(model.remainingSeconds)
                         .formatted(date: .omitted, time: .shortened)
                      : "—",
                      big: true)
@@ -296,11 +330,10 @@ struct ControlPanel: View {
             if !model.isValidRoute {
                 note("Pick two different airports.", color: .orange)
             } else if model.isBeyondRange {
-                note("Beyond the \(model.plane.name)'s range (\(Int(model.plane.rangeKm)) km) — it would need fuel stops.",
+                note("Beyond the \(model.plane.name)'s range (\(Int(model.plane.rangeKm).formatted()) km) — it would need fuel stops.",
                      color: .orange)
             } else {
-                note("Includes ~30 min for taxi, takeoff and landing. Timer runs at \(Format.scale(model.timeScale)) speed.",
-                     color: .secondary)
+                note("Real time. Includes ~30 min for taxi, takeoff and landing.", color: .secondary)
             }
         }
     }
@@ -326,36 +359,125 @@ struct ControlPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    // MARK: Controls
+
     private var controls: some View {
-        VStack(spacing: 10) {
-            Picker("Speed", selection: $model.timeScale) {
-                ForEach(FlightModel.timeScales, id: \.self) { s in
-                    Text(Format.scale(s)).tag(s)
+        HStack(spacing: 12) {
+            Button {
+                if model.isRunning { model.pause() } else { model.start() }
+            } label: {
+                Label(model.isRunning ? "Pause" : (model.progress > 0 && !model.hasLanded ? "Resume" : "Take off"),
+                      systemImage: model.isRunning ? "pause.fill" : "airplane.departure")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(model.plane.tint)
+            .disabled(!model.isValidRoute)
+
+            Button {
+                model.resetFlight()
+            } label: {
+                Label("Reset", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.progress == 0)
+        }
+        .controlSize(.large)
+    }
+}
+
+// MARK: - Airport search
+
+struct AirportPickerSheet: View {
+    let title: String
+    let store: AirportStore
+    @Binding var selection: Airport
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var size: Airport.Size?
+
+    private var results: [Airport] { store.search(query, size: size) }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Size", selection: $size) {
+                        Text("All").tag(Airport.Size?.none)
+                        ForEach(Airport.Size.allCases) { s in
+                            Text(s.label).tag(Airport.Size?.some(s))
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                } footer: {
+                    if store.isLoaded {
+                        Text("\(store.count(size: size).formatted()) airports. Search by name, city, country or code.")
+                    }
+                }
+
+                if !store.isLoaded {
+                    HStack {
+                        ProgressView()
+                        Text("Loading airports…").foregroundStyle(.secondary)
+                    }
+                } else if results.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    ForEach(results) { airport in
+                        Button {
+                            selection = airport
+                            dismiss()
+                        } label: {
+                            AirportRow(airport: airport, selected: airport == selection)
+                        }
+                        .foregroundStyle(.primary)
+                    }
                 }
             }
-            .pickerStyle(.segmented)
-
-            HStack(spacing: 12) {
-                Button {
-                    if model.isRunning { model.pause() } else { model.start() }
-                } label: {
-                    Label(model.isRunning ? "Pause" : (model.progress > 0 && !model.hasLanded ? "Resume" : "Take off"),
-                          systemImage: model.isRunning ? "pause.fill" : "airplane.departure")
-                        .frame(maxWidth: .infinity)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Name, city, country or code")
+            .autocorrectionDisabled()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(model.plane.tint)
-                .disabled(!model.isValidRoute)
-
-                Button {
-                    model.resetFlight()
-                } label: {
-                    Label("Reset", systemImage: "arrow.counterclockwise")
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.progress == 0)
             }
-            .controlSize(.large)
+        }
+    }
+}
+
+struct AirportRow: View {
+    let airport: Airport
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(airport.code)
+                .font(.headline.monospaced())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: 70, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(airport.name).lineLimit(1)
+                Text([airport.city, airport.countryName].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(airport.size.label)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(airport.size.color.opacity(0.2), in: Capsule())
+                .foregroundStyle(airport.size.color)
+            if selected {
+                Image(systemName: "checkmark").foregroundStyle(.tint)
+            }
         }
     }
 }
