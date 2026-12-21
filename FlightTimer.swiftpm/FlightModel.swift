@@ -100,28 +100,62 @@ final class FlightModel {
     /// Direction the plane is pointing along its path.
     var planeHeading: Double { path.heading(atKm: pathDistanceKm) }
 
-    /// Nose-up angle in degrees: rotation at the end of the takeoff run, climb attitude,
-    /// level cruise, slight nose-up on the approach and flare.
-    var planePitch: Double {
-        let s = state
+    /// Seconds since pushback right now, including the moment since the last tick.
+    /// Lets the 3D view move smoothly at 60 frames a second.
+    var liveElapsed: Double {
+        guard isRunning, let last = lastTick else { return elapsed }
+        return min(flightSeconds, elapsed + max(0, Date.now.timeIntervalSince(last)))
+    }
+
+    func state(at time: Double) -> FlightProfile.State {
+        hasLanded ? state : profile.state(at: time)
+    }
+
+    var planePitch: Double { pitch(at: elapsed) }
+    var planeBank: Double { bank(at: elapsed) }
+    /// 1 = wheels down and locked, 0 = stowed.
+    var gearAmount: Double { gear(at: elapsed) }
+
+    private func ramp(_ x: Double, _ a: Double, _ b: Double) -> Double {
+        let t = min(1, max(0, (x - a) / max(b - a, 0.0001)))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Nose-up angle in degrees: rotate, climb out, settle in the cruise, then flare for landing.
+    func pitch(at time: Double) -> Double {
+        let s = state(at: time)
+        guard let seg = profile.segment(at: time) else { return 0 }
+        let into = time - seg.start
+        let left = seg.start + seg.duration - time
         switch s.phase {
-        case .takeoff: return s.phaseProgress > 0.8 ? (s.phaseProgress - 0.8) / 0.2 * 10 : 0
-        case .climb: return s.phaseProgress < 0.15 ? 12 : 12 - 7 * min(1, (s.phaseProgress - 0.15) / 0.85)
-        case .cruise: return 2
-        case .descent: return s.phaseProgress > 0.9 ? 4 : 0.5
-        case .landing: return s.phaseProgress < 0.15 ? 4 * (1 - s.phaseProgress / 0.15) : 0
+        case .takeoff: return 7 * (1 - ramp(left, 0, 3))
+        case .climb:
+            let quick: Double = min(1, seg.duration / 80)       // short hops: fit it all in
+            let rotate: Double = 7 * ramp(into, 0, 4)
+            let settle: Double = 6 * ramp(into, 20 * quick, 80 * quick)
+            let level: Double = 5.5 * ramp(s.phaseProgress, 0.5, 1)
+            return 7 + rotate - settle - level
+        case .cruise: return 2.5
+        case .descent:
+            let quick: Double = min(1, seg.duration / 60)
+            let over: Double = 3 * ramp(into, 0, 15 * quick)
+            let approach: Double = 3.5 * (1 - ramp(left, 15 * quick, 45 * quick))
+            let flare: Double = 2.5 * (1 - ramp(left, 0, 6 * quick))
+            return 2.5 - over + approach + flare
+        case .landing: return 5.5 * (1 - ramp(into, 0.5, 5))
         default: return 0
         }
     }
 
     /// Bank angle in degrees (positive = right wing down), from how fast the path is turning.
-    var planeBank: Double {
-        let s = state
+    func bank(at time: Double) -> Double {
+        let s = state(at: time)
         guard !s.phase.isOnGround, s.speedKmh > 1 else { return 0 }
         let v = s.speedKmh / 3.6                           // m/s
         let ahead = max(0.2, v * 2 / 1000)                 // look ~2 s ahead, km
-        let h0 = path.heading(atKm: pathDistanceKm)
-        let h1 = path.heading(atKm: min(path.lengthKm, pathDistanceKm + ahead))
+        let here = s.fraction * path.lengthKm
+        let h0 = path.heading(atKm: here)
+        let h1 = path.heading(atKm: min(path.lengthKm, here + ahead))
         var dh = (h1 - h0).truncatingRemainder(dividingBy: 360)
         if dh > 180 { dh -= 360 } else if dh < -180 { dh += 360 }
         let omega = dh * .pi / 180 / (ahead * 1000 / v)    // rad/s
@@ -129,14 +163,48 @@ final class FlightModel {
         return min(30, max(-30, bank))
     }
 
-    /// Wheels down on the ground, just after lift-off and on short final.
-    var gearDown: Bool {
-        let s = state
+    /// The gear starts up 3 s after lift-off and comes down about a minute before landing.
+    /// Each way takes 8 seconds, like the real thing.
+    func gear(at time: Double) -> Double {
+        let s = state(at: time)
+        guard let seg = profile.segment(at: time) else { return 1 }
         switch s.phase {
-        case .climb: return s.phaseProgress < 0.04
-        case .descent: return s.phaseProgress > 0.85
-        case .cruise: return false
-        default: return true
+        case .climb: return 1 - min(1, max(0, (time - seg.start - 3) / 8))
+        case .cruise: return 0
+        case .descent:
+            let left = seg.start + seg.duration - time
+            return min(1, max(0, (min(70, seg.duration * 0.5) - left) / 8))
+        default: return 1
+        }
+    }
+
+    /// 0 = flaps up, 1 = fully down. Part-way for takeoff, all the way for landing.
+    func flaps(at time: Double) -> Double {
+        let s = state(at: time)
+        guard let seg = profile.segment(at: time) else { return 0 }
+        let into = time - seg.start
+        let left = seg.start + seg.duration - time
+        switch s.phase {
+        case .taxiOut: return 0.4 * ramp(into, 3, 12)
+        case .takeoff: return 0.4
+        case .climb: return 0.4 * (1 - ramp(into, 15, 30))
+        case .descent:
+            let start = min(130, seg.duration * 0.6)
+            return 1 - ramp(left, start * 0.35, start)
+        case .landing: return 1
+        case .taxiIn: return 1 - ramp(into, 5, 17)
+        default: return 0
+        }
+    }
+
+    /// Spoilers pop up just after touchdown to press the wheels onto the runway.
+    func spoilers(at time: Double) -> Double {
+        guard let seg = profile.segment(at: time) else { return 0 }
+        let into = time - seg.start
+        switch seg.phase {
+        case .landing: return ramp(into, 0.6, 1.6)
+        case .taxiIn: return 1 - ramp(into, 1, 4)
+        default: return 0
         }
     }
 

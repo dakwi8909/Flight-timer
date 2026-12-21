@@ -89,6 +89,7 @@ enum Aircraft3D {
         }
         let copy = template.clone()
         startAnimations(in: copy)
+        setWing(copy, flaps: 0, spoilers: 0)
         return copy
     }
 
@@ -267,6 +268,8 @@ enum Aircraft3D {
                                              x1: half, le1: tipLE - 0.5, chord1: s.wingTipChord,
                                              thickness0: 0.14, thickness1: 0.10), wingMat)
                 pivot.addChildNode(wing)
+                addMovingSurfaces(to: pivot, side: side, spec: s, rootX: R * 1.25, half: half,
+                                  spoilers: plane.seats > 60 && !s.propellers, material: wingMat)
                 if d.wingletHeight > 0 {
                     let c = s.wingTipChord
                     let winglet = part(wingGeometry(side: 1, x0: 0, le0: tipLE - 0.5, chord0: c,
@@ -406,31 +409,9 @@ enum Aircraft3D {
                     box.materials = [engineMat]
                     nacelle = SCNNode(geometry: box)
                 } else {
-                    // Built along local y; the -y end faces forward once laid along the fuselage.
-                    let L = s.engineLength
                     nacelle = SCNNode()
-                    nacelle.eulerAngles.x = .pi / 2
-                    // Main cowling, slightly fatter at the front.
-                    let cowl = SCNNode(geometry: SCNCone(topRadius: CGFloat(er * 0.92), bottomRadius: CGFloat(er),
-                                                         height: CGFloat(L * 0.75)))
-                    cowl.geometry?.materials = [engineMat]
-                    cowl.position = SCNVector3(0, Float(-L * 0.125), 0)
-                    nacelle.addChildNode(cowl)
-                    // Tapered exhaust nozzle at the back.
-                    let nozzle = SCNNode(geometry: SCNCone(topRadius: CGFloat(er * 0.55), bottomRadius: CGFloat(er * 0.92),
-                                                           height: CGFloat(L * 0.25)))
-                    nozzle.geometry?.materials = [metalMat]
-                    nozzle.position = SCNVector3(0, Float(L * 0.375), 0)
-                    nacelle.addChildNode(nozzle)
-                    // Metal intake lip and the dark fan face just inside it.
-                    let lip = SCNNode(geometry: SCNTorus(ringRadius: CGFloat(er * 0.9), pipeRadius: CGFloat(er * 0.1)))
-                    lip.geometry?.materials = [metalMat]
-                    lip.position = SCNVector3(0, Float(-L * 0.5), 0)
-                    nacelle.addChildNode(lip)
-                    let fan = SCNNode(geometry: SCNCylinder(radius: CGFloat(er * 0.85), height: CGFloat(er * 0.05)))
-                    fan.geometry?.materials = [darkMat]
-                    fan.position = SCNVector3(0, Float(-L * 0.5 + er * 0.12), 0)
-                    nacelle.addChildNode(fan)
+                    fillPod(nacelle, radius: er, length: s.engineLength, isProp: s.propellers,
+                            paint: engineMat, metal: metalMat, dark: darkMat)
                 }
                 nacelle.position = SCNVector3(Float(x), Float(y), Float(zCentre))
                 root.addChildNode(nacelle)
@@ -465,39 +446,314 @@ enum Aircraft3D {
             root.addChildNode(prop)
         }
 
-        // Landing gear (hidden in flight).
-        let gear = SCNNode()
-        gear.name = gearName
-        let wheelR = max(0.012, s.fuselageWidth * 0.13)
-        let groundY = profile.centre(atZ: 0) - profile.height(atZ: 0) - wheelR * 2.2
-        func leg(x: Double, z: Double, topY: Double, wheels: Int) {
-            let strutHeight = max(0.005, topY - (groundY + wheelR))
-            let strut = SCNNode(geometry: SCNCylinder(radius: CGFloat(wheelR * 0.18), height: CGFloat(strutHeight)))
-            strut.geometry?.materials = [metalMat]
-            strut.position = SCNVector3(Float(x), Float(groundY + wheelR + strutHeight / 2), Float(z))
-            gear.addChildNode(strut)
-            for w in 0..<wheels {
-                let tyre = SCNNode(geometry: SCNCylinder(radius: CGFloat(wheelR), height: CGFloat(wheelR * 0.7)))
-                tyre.geometry?.materials = [tyreMat]
-                tyre.eulerAngles.z = .pi / 2
-                let offset = wheels > 1 ? (Double(w) - Double(wheels - 1) / 2) * wheelR * 2.3 : 0
-                tyre.position = SCNVector3(Float(x), Float(groundY + wheelR), Float(z + offset))
-                gear.addChildNode(tyre)
-            }
-        }
-        leg(x: 0, z: -0.5 + max(0.08, s.noseLength * 1.6), topY: profile.centre(atZ: -0.4), wheels: 1)
-        let mainZ = (s.wing == .delta ? 0.62 : s.wingRootY + s.wingRootChord * 0.75) - 0.5
-        let mainX = d.wingMount == .high ? R * 1.6 : max(R * 1.2, s.span * 0.09)
-        let mainWheels = plane.seats > 250 ? 2 : 1
-        for side in [1.0, -1.0] {
-            leg(x: side * mainX, z: mainZ, topY: d.wingMount == .high ? profile.centre(atZ: mainZ) : wingY, wheels: mainWheels)
-        }
-        if plane.name == "Airbus A380" || plane.name == "Boeing 747-8" {
-            for side in [1.0, -1.0] { leg(x: side * R * 0.6, z: mainZ + 0.04, topY: profile.centre(atZ: mainZ), wheels: 2) }
-        }
-        root.addChildNode(gear)
+        addLandingGear(to: root, plane: plane, details: d, profile: profile, wingY: wingY,
+                       metal: metalMat, tyre: tyreMat, panel: body)
 
         return root
+    }
+
+    // MARK: Landing gear
+
+    static let wheelName = "wheel"
+    static let noseLegName = "legNose"
+    static let rightLegName = "legRight"
+    static let leftLegName = "legLeft"
+    static let rightDoorName = "doorRight"
+    static let leftDoorName = "doorLeft"
+
+    /// Where the main wheels touch the ground, in model space.
+    struct GearContact {
+        var y: Double
+        var z: Double
+    }
+    private static var contacts: [String: GearContact] = [:]
+
+    static func gearContact(for plane: Plane) -> GearContact {
+        if contacts[plane.name] == nil { _ = node(for: plane) }
+        return contacts[plane.name] ?? GearContact(y: -0.09, z: 0.05)
+    }
+
+    /// Light aircraft keep their wheels down all the time.
+    static func hasFixedGear(_ plane: Plane) -> Bool { plane.name == "Cessna 172" }
+
+    /// Each leg hangs from a hinge, so it can really swing up into the plane.
+    private static func addLandingGear(to root: SCNNode, plane: Plane, details d: Aircraft3DDetails,
+                                       profile: FuselageProfile, wingY: Double,
+                                       metal: SCNMaterial, tyre: SCNMaterial, panel: SCNMaterial) {
+        let s = plane.shape
+        let R: Double = s.fuselageWidth / 2
+        let gear = SCNNode()
+        gear.name = gearName
+        root.addChildNode(gear)
+        let wheelR: Double = max(0.012, s.fuselageWidth * 0.145)
+
+        // Long enough to keep the belly, engines and propellers off the ground.
+        var lowest: Double = profile.centre(atZ: 0) - profile.height(atZ: 0) - wheelR * 1.5
+        let er: Double = s.engineWidth / 2
+        for engine in s.engines {
+            let rise: Double = engine.x * tan(d.dihedralDeg * .pi / 180)
+            if d.engineStyle == .underWingPod {
+                lowest = min(lowest, wingY + rise - er * 2.4 - 0.022)
+            } else if d.engineStyle == .wingNacelleProp {
+                lowest = min(lowest, wingY + rise - s.propRadius - 0.02)
+            }
+        }
+        if s.wing == .delta { lowest = min(lowest, wingY - s.engineWidth - 0.05) }     // Concorde stands tall
+        if s.noseProp { lowest = min(lowest, profile.centre(atZ: -0.5) - s.propRadius - 0.02) }
+        let groundY: Double = lowest
+
+        let chrome = pbr(diffuse: UIColor(white: 0.92, alpha: 1), metalness: 1, roughness: 0.12)
+        let hubMat = pbr(diffuse: UIColor(white: 0.62, alpha: 1), metalness: 0.7, roughness: 0.35)
+
+        /// `axles` along the leg's truck, two wheels on each axle when `twin`.
+        func leg(name: String, hinge: SCNVector3, footX: Double, axles: Int, twin: Bool, scale k: Double, door: Double) {
+            let pivot = SCNNode()
+            pivot.name = name
+            pivot.position = hinge
+            gear.addChildNode(pivot)
+            let r: Double = wheelR * k
+            let foot = SCNVector3(Float(footX) - hinge.x, Float(groundY + r) - hinge.y, 0)
+            let knee = SCNVector3(foot.x * 0.55, foot.y * 0.55, 0)
+            pivot.addChildNode(rod(from: SCNVector3(0, 0, 0), to: knee, radius: r * 0.24, material: metal))
+            pivot.addChildNode(rod(from: knee, to: foot, radius: r * 0.15, material: chrome))
+            // Drag brace and torque link.
+            pivot.addChildNode(rod(from: SCNVector3(0, foot.y * 0.05, Float(r * 1.9)), to: knee, radius: r * 0.09, material: metal))
+            let elbow = SCNVector3(foot.x * 0.8, foot.y * 0.8, Float(r * 0.5))
+            pivot.addChildNode(rod(from: knee, to: elbow, radius: r * 0.07, material: metal))
+            pivot.addChildNode(rod(from: elbow, to: foot, radius: r * 0.07, material: metal))
+            let track: Double = twin ? r * 0.62 : 0
+            for a in 0..<axles {
+                let z: Double = (Double(a) - Double(axles - 1) / 2) * r * 2.25
+                if twin {
+                    pivot.addChildNode(rod(from: SCNVector3(foot.x - Float(track), foot.y, Float(z)),
+                                           to: SCNVector3(foot.x + Float(track), foot.y, Float(z)),
+                                           radius: r * 0.16, material: metal))
+                }
+                for side in (twin ? [1.0, -1.0] : [0.0]) {
+                    let wheel = SCNNode()
+                    wheel.name = wheelName
+                    wheel.position = SCNVector3(foot.x + Float(side * track), foot.y, Float(z))
+                    let width: Double = r * (twin ? 0.62 : 0.72)
+                    let rubber = SCNCylinder(radius: CGFloat(r), height: CGFloat(width))
+                    let rubberNode = part(rubber, tyre)
+                    rubberNode.eulerAngles.z = .pi / 2
+                    wheel.addChildNode(rubberNode)
+                    let hub = part(SCNCylinder(radius: CGFloat(r * 0.55), height: CGFloat(width * 1.06)), hubMat)
+                    hub.eulerAngles.z = .pi / 2
+                    wheel.addChildNode(hub)
+                    // Bolts, so you can see the wheel turning.
+                    for b in 0..<5 {
+                        let angle: Double = Double(b) / 5 * 2 * Double.pi
+                        let bolt = part(SCNCylinder(radius: CGFloat(r * 0.09), height: CGFloat(width * 1.12)), tyre)
+                        bolt.eulerAngles.z = .pi / 2
+                        bolt.position = SCNVector3(0, Float(cos(angle) * r * 0.34), Float(sin(angle) * r * 0.34))
+                        wheel.addChildNode(bolt)
+                    }
+                    pivot.addChildNode(wheel)
+                }
+            }
+            if axles > 1 {
+                let half = Float(Double(axles - 1) / 2 * r * 2.25)
+                pivot.addChildNode(rod(from: SCNVector3(foot.x, foot.y, -half), to: SCNVector3(foot.x, foot.y, half),
+                                       radius: r * 0.2, material: metal))
+            }
+            // Door panel carried on the outside of the main legs.
+            if door != 0 {
+                let height: Double = Double(abs(foot.y)) * 0.5
+                let panelNode = part(SCNBox(width: CGFloat(r * 0.12), height: CGFloat(height),
+                                            length: CGFloat(r * 1.9), chamferRadius: CGFloat(r * 0.05)), panel)
+                panelNode.position = SCNVector3(foot.x * 0.3 + Float(door * r * 0.45), foot.y * 0.32, 0)
+                pivot.addChildNode(panelNode)
+            }
+        }
+
+        let big = plane.seats > 60
+        let noseZ: Double = -0.5 + max(0.08, s.noseLength * (s.pointedNose ? 1.9 : 1.6))
+        let noseBelly: Double = profile.centre(atZ: noseZ) - profile.height(atZ: noseZ)
+        leg(name: noseLegName, hinge: SCNVector3(0, Float(noseBelly + wheelR * 0.5), Float(noseZ)),
+            footX: 0, axles: 1, twin: big, scale: 0.82, door: 0)
+        // Landing and taxi light on the nose leg's hinge line.
+        let lamp = part(SCNSphere(radius: CGFloat(wheelR * 0.22)), emissive(UIColor(red: 1, green: 0.97, blue: 0.85, alpha: 1)))
+        gear.childNode(withName: noseLegName, recursively: false)?.addChildNode(lamp)
+        lamp.position = SCNVector3(0, Float(-wheelR * 1.0), Float(-wheelR * 0.35))
+
+        let mainZ: Double = (s.wing == .delta ? 0.66 : s.wingRootY + s.wingRootChord * 0.8) - 0.5
+        let high = d.wingMount == .high
+        let mainX: Double = high ? R * 1.75 : max(R * 1.25, s.span * 0.085)
+        let hingeX: Double = high ? R * 0.75 : mainX
+        let hingeY: Double = high ? profile.centre(atZ: mainZ) - profile.height(atZ: mainZ) * 0.55
+                                  : wingY + mainX * tan(d.dihedralDeg * .pi / 180)
+        let axles = plane.seats > 500 ? 3 : (plane.seats > 250 || plane.name == "Concorde" ? 2 : 1)
+        let fixed = hasFixedGear(plane)
+        for side in [1.0, -1.0] {
+            leg(name: side > 0 ? rightLegName : leftLegName,
+                hinge: SCNVector3(Float(side * hingeX), Float(hingeY), Float(mainZ)),
+                footX: side * mainX, axles: axles, twin: big, scale: 1, door: fixed ? 0 : side)
+        }
+        if plane.name == "Airbus A380" || plane.name == "Boeing 747-8" {
+            for side in [1.0, -1.0] {
+                leg(name: side > 0 ? rightLegName : leftLegName,
+                    hinge: SCNVector3(Float(side * R * 0.5), Float(-profile.height(atZ: mainZ) * 0.8), Float(mainZ + 0.055)),
+                    footX: side * R * 0.5, axles: 2, twin: true, scale: 1, door: 0)
+            }
+        }
+        // Nose-wheel doors, hinged along each side of the bay.
+        if !fixed {
+            for side in [1.0, -1.0] {
+                let hinge = SCNNode()
+                hinge.name = side > 0 ? rightDoorName : leftDoorName
+                hinge.position = SCNVector3(Float(side * wheelR * 0.75), Float(noseBelly + wheelR * 0.12), Float(noseZ))
+                let doorNode = part(SCNBox(width: CGFloat(wheelR * 0.75), height: CGFloat(wheelR * 0.08),
+                                           length: CGFloat(wheelR * 2.6), chamferRadius: CGFloat(wheelR * 0.03)), panel)
+                doorNode.position = SCNVector3(Float(-side * wheelR * 0.37), 0, 0)
+                hinge.addChildNode(doorNode)
+                gear.addChildNode(hinge)
+            }
+        }
+        contacts[plane.name] = GearContact(y: groundY, z: mainZ)
+    }
+
+    /// Moves the landing gear: 1 = down and locked, 0 = stowed behind closed doors.
+    static func setGear(_ root: SCNNode, plane: Plane, amount: Double) {
+        let a = hasFixedGear(plane) ? 1 : min(1, max(0, amount))
+        guard let gear = root.childNode(withName: gearName, recursively: true) else { return }
+        let swing = Float((1 - smoothstep(0, 1, a)) * 1.5)
+        let size = Float(0.55 + 0.45 * smoothstep(0, 0.4, a))       // tucks in as it reaches the bay
+        let door = Float(1.5 * smoothstep(0, 0.2, a))
+        for child in gear.childNodes {
+            switch child.name ?? "" {
+            case noseLegName: child.eulerAngles.x = swing            // swings forwards
+            case rightLegName: child.eulerAngles.z = -swing          // main legs fold inwards
+            case leftLegName: child.eulerAngles.z = swing
+            case rightDoorName:
+                child.eulerAngles.z = door
+                continue
+            case leftDoorName:
+                child.eulerAngles.z = -door
+                continue
+            default: continue
+            }
+            child.scale = SCNVector3(size, size, size)
+            child.isHidden = a < 0.03
+        }
+    }
+
+    /// Rolls every wheel to the given angle (radians).
+    static func setWheels(_ wheels: [SCNNode], angle: Double) {
+        for wheel in wheels { wheel.eulerAngles.x = Float(-angle.truncatingRemainder(dividingBy: 2 * .pi)) }
+    }
+
+    static func wheels(in root: SCNNode) -> [SCNNode] {
+        root.childNodes(passingTest: { node, _ in node.name == wheelName })
+    }
+
+    // MARK: Flaps and spoilers
+
+    private static let flapName = "flap"
+    private static let spoilerName = "spoiler"
+
+    /// Flaps that slide back and down from the trailing edge, and spoilers on top of the wing.
+    private static func addMovingSurfaces(to pivot: SCNNode, side: Double, spec s: AircraftShapeSpec, rootX: Double,
+                                          half: Double, spoilers: Bool, material: SCNMaterial) {
+        /// Leading edge and chord of the wing at x, in model space.
+        func section(_ x: Double) -> (le: Double, chord: Double) {
+            let f = min(1, max(0, x / half))
+            return (s.wingLeadingEdge(atX: x) - 0.5, s.wingRootChord + (s.wingTipChord - s.wingRootChord) * f)
+        }
+        func surface(_ name: String, x0: Double, x1: Double, at: Double, size: Double, y: Double, thickness: Double) {
+            let a = section(x0), b = section(x1)
+            let z0: Double = a.le + a.chord * at
+            let z1: Double = b.le + b.chord * at
+            let hinge = SCNNode()                          // lined up with the swept hinge line
+            hinge.position = SCNVector3(Float(side * x0), Float(a.chord * y), Float(z0))
+            hinge.eulerAngles.y = Float(-side * atan((z1 - z0) / (x1 - x0)))
+            let length: Double = sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0))
+            let panel = part(wingGeometry(side: side, x0: 0, le0: 0, chord0: a.chord * size,
+                                          x1: length, le1: 0, chord1: b.chord * size,
+                                          thickness0: thickness, thickness1: thickness), material)
+            panel.name = name
+            hinge.addChildNode(panel)
+            pivot.addChildNode(hinge)
+        }
+        surface(flapName, x0: rootX, x1: half * 0.38, at: 0.74, size: 0.25, y: -0.004, thickness: 0.1)
+        surface(flapName, x0: half * 0.42, x1: half * 0.7, at: 0.74, size: 0.25, y: -0.004, thickness: 0.1)
+        if spoilers {
+            surface(spoilerName, x0: half * 0.3, x1: half * 0.62, at: 0.58, size: 0.15, y: 0.03, thickness: 0.04)
+        }
+    }
+
+    /// `flaps` and `spoilers` run from 0 (tucked away) to 1 (fully out).
+    static func setWing(_ root: SCNNode, flaps: Double, spoilers: Double) {
+        root.enumerateHierarchy { node, _ in
+            if node.name == flapName {
+                node.eulerAngles.x = Float(flaps * 0.6)
+                node.position.z = Float(flaps * 0.014)
+            } else if node.name == spoilerName {
+                node.eulerAngles.x = Float(-spoilers * 0.85)
+                node.isHidden = spoilers < 0.01
+            }
+        }
+    }
+
+    // MARK: Engine pods
+
+    /// A pod turned on a lathe: rounded intake lip, bulging cowl, exhaust and a spinning fan.
+    private static func fillPod(_ pod: SCNNode, radius r: Double, length L: Double, isProp: Bool,
+                                paint: SCNMaterial, metal: SCNMaterial, dark: SCNMaterial) {
+        func ring(_ points: [(Double, Double)], _ material: SCNMaterial) {
+            pod.addChildNode(part(lathe(points.map { (-L / 2 + $0.0 * L, $0.1 * r) }), material))
+        }
+        if isProp {
+            ring([(0, 0.5), (0.04, 0.78), (0.14, 0.96), (0.35, 1.0), (0.65, 0.92), (0.9, 0.6), (1.0, 0.3), (1.02, 0)], paint)
+            return
+        }
+        ring([(0.025, 0.95), (0.08, 1.0), (0.25, 1.03), (0.55, 0.98), (0.8, 0.86), (1.0, 0.68), (0.97, 0.6)], paint)
+        ring([(0.16, 0.8), (0.1, 0.8), (0.03, 0.82), (0, 0.88), (0.025, 0.95)], metal)                  // intake lip
+        ring([(0.95, 0.62), (1.0, 0.5), (1.14, 0.12), (1.17, 0)], metal)                                // exhaust cone
+        let back = part(SCNCylinder(radius: CGFloat(r * 0.82), height: 0.001), dark)
+        back.eulerAngles.x = .pi / 2
+        back.position = SCNVector3(0, 0, Float(-L / 2 + 0.17 * L))
+        pod.addChildNode(back)
+        // Fan: twisted blades round a spinner, turning all the time.
+        let fan = SCNNode()
+        fan.name = spinName
+        fan.position = SCNVector3(0, 0, Float(-L / 2 + 0.13 * L))
+        for i in 0..<14 {
+            let arm = SCNNode()
+            arm.eulerAngles.z = Float(Double(i) / 14 * 2 * .pi)
+            let blade = part(SCNBox(width: CGFloat(r * 0.2), height: CGFloat(r * 0.72), length: CGFloat(r * 0.02), chamferRadius: 0), metal)
+            blade.position = SCNVector3(0, Float(r * 0.42), 0)
+            blade.eulerAngles.y = 0.6
+            arm.addChildNode(blade)
+            fan.addChildNode(arm)
+        }
+        let spinner = part(SCNCone(topRadius: 0, bottomRadius: CGFloat(r * 0.24), height: CGFloat(r * 0.4)), dark)
+        spinner.eulerAngles.x = -.pi / 2
+        spinner.position = SCNVector3(0, 0, Float(-r * 0.15))
+        fan.addChildNode(spinner)
+        pod.addChildNode(fan)
+    }
+
+    /// Surface of revolution round the z axis from (z, radius) points.
+    private static func lathe(_ points: [(Double, Double)]) -> SCNGeometry {
+        let around = 32
+        var positions: [SCNVector3] = []
+        for (z, r) in points {
+            for j in 0..<around {
+                let a = Double(j) / Double(around) * 2 * Double.pi
+                positions.append(SCNVector3(Float(max(r, 0.00001) * cos(a)), Float(max(r, 0.00001) * sin(a)), Float(z)))
+            }
+        }
+        var indices: [Int32] = []
+        for i in 0..<(points.count - 1) {
+            for j in 0..<around {
+                let k = (j + 1) % around
+                let a = Int32(i * around + j), b = Int32(i * around + k)
+                let c = Int32((i + 1) * around + j), e = Int32((i + 1) * around + k)
+                indices += [a, b, c, b, e, c]
+            }
+        }
+        return meshGeometry(positions, indices)
     }
 
     // MARK: Geometry helpers
@@ -602,7 +858,10 @@ enum Aircraft3D {
         let dir: SCNVector3 = b - a
         let node = part(SCNCylinder(radius: CGFloat(radius), height: CGFloat(dir.length)), material)
         node.position = SCNVector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
-        let axis = simd_normalize(simd_float3(Float(dir.x), Float(dir.y), Float(dir.z)))
+        // A bar looks the same both ways up, so always point it upwards: turning "up" into
+        // exactly "down" has no single answer.
+        let sign: Float = dir.y < 0 ? -1 : 1
+        let axis = simd_normalize(simd_float3(dir.x * sign, dir.y * sign, dir.z * sign))
         node.simdOrientation = simd_quatf(from: simd_float3(0, 1, 0), to: axis)
         return node
     }
@@ -892,7 +1151,7 @@ enum Aircraft3D {
         return m
     }
 
-    private static func pbr(diffuse: Any, metalness: Double, roughness: Double) -> SCNMaterial {
+    static func pbr(diffuse: Any, metalness: Double, roughness: Double) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = diffuse
@@ -902,7 +1161,7 @@ enum Aircraft3D {
         return m
     }
 
-    private static func emissive(_ color: UIColor) -> SCNMaterial {
+    static func emissive(_ color: UIColor) -> SCNMaterial {
         let m = SCNMaterial()
         m.lightingModel = .constant
         m.diffuse.contents = color
@@ -1013,14 +1272,15 @@ struct Aircraft3DView: UIViewRepresentable {
     let bankDeg: Double
     /// Map tilt: 0 = looking straight down.
     let mapPitchDeg: Double
-    let gearDown: Bool
+    /// 1 = wheels down, 0 = stowed.
+    let gear: Double
 
     final class Coordinator {
         let scene: SCNScene
         let holder: SCNNode
         let camera: SCNNode
         var planeName = ""
-        var gearIsDown = true
+        var gear = -1.0
 
         init() {
             let made = Aircraft3D.makeScene()
@@ -1051,13 +1311,13 @@ struct Aircraft3DView: UIViewRepresentable {
             c.holder.childNodes.forEach { $0.removeFromParentNode() }
             c.holder.addChildNode(Aircraft3D.node(for: plane))
             c.planeName = plane.name
-            c.gearIsDown = true
+            c.gear = -1
         }
         Aircraft3D.orient(c.holder, yawDeg: yawDeg, pitchDeg: pitchDeg, bankDeg: bankDeg)
         Aircraft3D.aim(c.camera, elevationDeg: 90 - mapPitchDeg, scale: 0.62 * max(1, plane.shape.span))
-        if gearDown != c.gearIsDown, let gear = c.holder.childNode(withName: Aircraft3D.gearName, recursively: true) {
-            gear.runAction(gearDown ? .fadeIn(duration: 0.8) : .fadeOut(duration: 0.8))
-            c.gearIsDown = gearDown
+        if abs(gear - c.gear) > 0.001 {
+            Aircraft3D.setGear(c.holder, plane: plane, amount: gear)
+            c.gear = gear
         }
     }
 }

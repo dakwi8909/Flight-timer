@@ -14,6 +14,9 @@ struct FlightPath {
     let taxiInKm: Double
     let departureRunway: String?
     let arrivalRunway: String?
+    /// Runway lengths in km, 0 if we don't know them.
+    let departureRunwayKm: Double
+    let arrivalRunwayKm: Double
 
     init(from origin: Airport, to destination: Airport, plane: Plane) {
         let perf = plane.performance
@@ -93,6 +96,8 @@ struct FlightPath {
         taxiInKm = Geo.distanceKm(rollOutEnd, gateIn)
         departureRunway = dep?.ident
         arrivalRunway = arr?.ident
+        departureRunwayKm = dep?.lengthKm ?? 0
+        arrivalRunwayKm = arr?.lengthKm ?? 0
     }
 
     /// Where the plane waits before taxiing: the airport's reference point, but no

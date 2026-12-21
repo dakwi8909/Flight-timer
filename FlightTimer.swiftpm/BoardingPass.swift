@@ -47,7 +47,8 @@ struct BoardingPassSheet: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
-                    .tint(plane.tint)
+                    .buttonBorderShape(.capsule)
+                    .tint(plane.tint.legible)
                     .disabled(isBoarding)
 
                     Text("Phones in focus mode. The flight lasts \(BoardingPassFormat.duration(booking.plannedSeconds)).")
@@ -102,13 +103,14 @@ struct BoardingPassSheet: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
                 .controlSize(.large)
-                .tint(plane.tint)
+                .tint(plane.tint.strongFill)
             } else {
                 Label(isBoarding ? "Boarding…" : "Slide your finger along the dotted line to tear off the stub and board",
                       systemImage: isBoarding ? "airplane.departure" : "hand.draw")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(plane.tint)
+                    .foregroundStyle(plane.tint.legible)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 520)
                     .padding(.vertical, 10)
@@ -162,16 +164,20 @@ private struct BoardingPassCard: View {
 
     let notch: CGFloat = 14
     let corner: CGFloat = 20
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
             mainPart
             stubPart
                 // As the cut goes left to right the stub sags from the uncut end.
-                .rotationEffect(.degrees(stubTorn ? 9 : Double(cutProgress) * 2.5), anchor: .topTrailing)
-                .offset(x: stubTorn ? 50 : 0, y: stubTorn ? 220 : cutProgress * 6)
+                .rotationEffect(.degrees(stubTorn && !reduceMotion ? 9 : Double(cutProgress) * 2.5), anchor: .topTrailing)
+                .offset(x: stubTorn && !reduceMotion ? 50 : 0,
+                        y: stubTorn && !reduceMotion ? 220 : cutProgress * 6)
                 .opacity(stubTorn ? 0 : 1)
         }
+        // Little ticks as each bit of the perforation gives way.
+        .sensoryFeedback(.selection, trigger: Int(cutProgress * 14))
         // The card is printed paper: keep it light in dark mode too.
         .environment(\.colorScheme, .light)
     }
@@ -228,8 +234,8 @@ private struct BoardingPassCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             ZStack {
-                plane.tint
-                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.28)],
+                plane.tint.strongFill
+                LinearGradient(colors: [.black.opacity(0), .black.opacity(0.28)],
                                startPoint: .top, endPoint: .bottom)
             }
         )
@@ -246,7 +252,7 @@ private struct BoardingPassCard: View {
                     .padding(.top, 10)
                 Image(systemName: "airplane")
                     .font(.title3)
-                    .foregroundStyle(plane.tint)
+                    .foregroundStyle(plane.tint.legible)
                     .background(Circle().fill(BoardingPassPalette.paper).padding(-4))
             }
             .frame(maxWidth: .infinity)
@@ -287,7 +293,7 @@ private struct BoardingPassCard: View {
             BoardingPassField(label: "GATE", value: booking.gate)
             BoardingPassField(label: "BOARDING", value: "Group \(booking.boardingGroup)")
             BoardingPassField(label: "SEAT", value: booking.seat.isEmpty ? "—" : booking.seat,
-                              highlight: plane.tint)
+                              highlight: plane.tint.legible)
             BoardingPassField(label: "DEPARTS", value: BoardingPassFormat.time(booking.departure))
             BoardingPassField(label: "ARRIVES", value: BoardingPassFormat.time(booking.arrival))
             BoardingPassField(label: "FLIGHT TIME", value: BoardingPassFormat.duration(booking.plannedSeconds))
@@ -312,7 +318,7 @@ private struct BoardingPassCard: View {
         }
         .padding(10)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: UIStyle.tileRadius, style: .continuous)
                 .fill(plane.tint.opacity(0.08))
         )
     }
@@ -334,7 +340,7 @@ private struct BoardingPassCard: View {
                 BoardingPassFieldLabel(text: "SEAT")
                 Text(booking.seat.isEmpty ? "—" : booking.seat)
                     .font(.system(.largeTitle, design: .rounded, weight: .heavy))
-                    .foregroundStyle(plane.tint)
+                    .foregroundStyle(plane.tint.legible)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .contentTransition(.numericText())
@@ -353,7 +359,7 @@ private struct BoardingPassCard: View {
         )
         .overlay(alignment: .top) {
             BoardingPassTearLine()
-                .stroke(BoardingPassPalette.rule,
+                .stroke(BoardingPassPalette.faded.opacity(0.8),
                         style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [5, 5]))
                 .frame(height: 1)
                 .padding(.horizontal, notch + 6)
@@ -803,7 +809,7 @@ private struct SeatMapSheet: View {
                 .foregroundStyle(.secondary)
             Text(selectionTitle)
                 .font(.system(.title2, design: .rounded, weight: .bold))
-                .foregroundStyle(plane.tint)
+                .foregroundStyle(plane.tint.legible)
                 .padding(.top, 4)
         }
         .padding(.horizontal)
@@ -812,7 +818,7 @@ private struct SeatMapSheet: View {
     private var legend: some View {
         HStack(spacing: 14) {
             SeatLegendItem(color: plane.tint.opacity(0.18), stroke: plane.tint.opacity(0.6), title: "Free")
-            SeatLegendItem(color: plane.tint, stroke: plane.tint, title: "Yours")
+            SeatLegendItem(color: plane.tint.strongFill, stroke: plane.tint.strongFill, title: "Yours")
             SeatLegendItem(color: Color.gray.opacity(0.35), stroke: .clear, title: "Taken")
             SeatLegendItem(color: Color.green.opacity(0.18), stroke: .clear, title: "Exit row")
         }
@@ -890,7 +896,7 @@ private struct SeatMapSheet: View {
                         .labelStyle(SeatTrailingIconLabelStyle())
                 }
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(.green)
+                .foregroundStyle(Color.green.legible)
                 .accessibilityHidden(true)
             }
             HStack(spacing: 0) {
@@ -923,8 +929,8 @@ private struct SeatMapSheet: View {
         let isSelected = seat == selected
         let isWindow = layout.isWindow(letter)
         let isLeftWindow = isWindow && letter == layout.blocks.first?.first
-        let fill: Color = isSelected ? plane.tint : (isTaken ? Color.gray.opacity(0.35) : plane.tint.opacity(0.18))
-        let stroke: Color = isSelected ? plane.tint : (isTaken ? Color.clear : plane.tint.opacity(0.6))
+        let fill: Color = isSelected ? plane.tint.strongFill : (isTaken ? Color.gray.opacity(0.35) : plane.tint.opacity(0.18))
+        let stroke: Color = isSelected ? plane.tint.strongFill : (isTaken ? Color.clear : plane.tint.opacity(0.6))
 
         var description = "Seat \(seat)"
         if isWindow { description += ", window" }
@@ -948,7 +954,7 @@ private struct SeatMapSheet: View {
                 } else {
                     Text(letter)
                         .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
-                        .foregroundStyle(isSelected ? Color.white : plane.tint)
+                        .foregroundStyle(isSelected ? Color.white : plane.tint.legible)
                 }
             }
             .frame(width: size, height: size)

@@ -280,7 +280,7 @@ private struct LogbookStatCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: symbol)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
+                .foregroundStyle(tint.legible)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(value)
@@ -290,7 +290,7 @@ private struct LogbookStatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: UIStyle.tileRadius, style: .continuous))
     }
 }
 
@@ -338,7 +338,7 @@ private struct LogbookStampBadge: View {
     let date: Date
 
     private var seed: Int { LogbookFormat.seed(code) }
-    private var tint: Color { LogbookFormat.stampTints[seed % LogbookFormat.stampTints.count] }
+    private var tint: Color { LogbookFormat.stampTints[seed % LogbookFormat.stampTints.count].legible }
     private var tilt: Double { Double(seed % 31) - 15 }
 
     var body: some View {
@@ -356,7 +356,7 @@ private struct LogbookStampBadge: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text(date.formatted(.dateTime.day().month(.abbreviated).year(.twoDigits)).uppercased())
-                    .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
@@ -380,7 +380,7 @@ private struct LogbookStatusBadge: View {
         Label(completed ? "Completed" : "Ended early",
               systemImage: completed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(completed ? Color.green : Color.orange)
+            .foregroundStyle((completed ? Color.green : Color.orange).legible)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background((completed ? Color.green : Color.orange).opacity(0.15), in: Capsule())
@@ -431,7 +431,7 @@ private struct LogbookFlightRow: View {
                     }
                     if entry.distractions > 0 {
                         Label(LogbookFormat.interruptions(entry.distractions), systemImage: "bell.badge")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.orange.legible)
                     }
                 }
                 .font(.caption)
@@ -452,6 +452,7 @@ struct ArrivalSummaryView: View {
 
     @State private var stampDown = false
     @State private var cardShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(entry: LogEntry, logbook: Logbook, onDone: @escaping () -> Void) {
         self.entry = entry
@@ -459,7 +460,9 @@ struct ArrivalSummaryView: View {
         self.onDone = onDone
     }
 
-    private var accent: Color { entry.completed ? .green : .orange }
+    private var accent: Color { (entry.completed ? Color.green : Color.orange).legible }
+    private var glow: Color { entry.completed ? .green : .orange }
+    private var planeTint: Color { LogbookFormat.plane(named: entry.booking.planeName)?.tint ?? .blue }
 
     private var flownDistance: Double {
         if entry.completed { return entry.booking.distanceKm }
@@ -471,7 +474,7 @@ struct ArrivalSummaryView: View {
     var body: some View {
         let booking = entry.booking
         ZStack {
-            LinearGradient(colors: [accent.opacity(0.25), Color(uiColor: .systemBackground)],
+            LinearGradient(colors: [glow.opacity(0.28), Color(uiColor: .systemBackground)],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
@@ -506,6 +509,8 @@ struct ArrivalSummaryView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(planeTint.strongFill)
                     .controlSize(.large)
                     .padding(.top, 4)
                 }
@@ -517,7 +522,13 @@ struct ArrivalSummaryView: View {
                 .offset(y: cardShown ? 0 : 24)
             }
         }
+        .sensoryFeedback(.impact(weight: .heavy), trigger: stampDown)
         .onAppear {
+            if reduceMotion {
+                cardShown = true
+                stampDown = true
+                return
+            }
             withAnimation(.easeOut(duration: 0.4)) { cardShown = true }
             withAnimation(.spring(response: 0.45, dampingFraction: 0.55).delay(0.35)) { stampDown = true }
         }
@@ -557,6 +568,7 @@ struct ArrivalSummaryView: View {
             if let plane = LogbookFormat.plane(named: booking.planeName) {
                 AircraftPicture(plane: plane)
                     .frame(height: 90)
+                    .accessibilityHidden(true)
             }
             LogbookSummaryRow(title: "Focused", value: entry.completed
                               ? LogbookFormat.duration(entry.flownSeconds)
@@ -572,7 +584,7 @@ struct ArrivalSummaryView: View {
             }
         }
         .padding(16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous))
     }
 
     private var totalsCard: some View {
@@ -584,7 +596,7 @@ struct ArrivalSummaryView: View {
             LogbookTotalCell(value: "\(logbook.currentStreakDays)", caption: "Day streak", symbol: "flame.fill")
         }
         .padding(.vertical, 14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous))
     }
 }
 

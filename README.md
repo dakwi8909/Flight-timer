@@ -23,6 +23,15 @@ as a live timer.
 - **Logbook**: every flight is saved, with total focus time, flights, distance, a daily streak,
   a chart of the week and passport stamps for each city you've reached. You get an arrival
   summary when you land.
+- **Live 3D cam**: while you fly, watch the flight in 3D: taxi out along the yellow line, take off
+  from a runway with the real length and number, climb through cloud, cruise with vapour trails, then
+  approach, touch down in a puff of tyre smoke and taxi in. The sky follows the real time of day
+  where the plane is. Eight cameras: Auto (picks the best shot), Chase, Gear, Side, Front, Window (from your
+  side of the plane), Pilot and Tower. Drag to look round, pinch to zoom, double-tap to reset.
+  Scenery round the airports is generic, not a copy of the real place.
+- **Working landing gear, flaps and spoilers**: the gear folds up 3 seconds after lift-off and comes
+  down about a minute before landing, with gear lights on the flight panel. You can also work the
+  gear yourself on the plane turntable before you book.
 - **Timer suggestions**: pick a time (say 25 or 30 minutes) and the app suggests destinations from
   your departure airport, with the current plane, whose real gate-to-gate time matches.
 - **Map styles**: satellite (default), flat map, or 3D map.
@@ -85,6 +94,9 @@ to the app target, and run it on a device.
 | `CabinAudio.swift` | Generated cabin sound, chimes and spoken crew announcements |
 | `AppBlocker.swift` | Screen Time app blocking |
 | `Logbook.swift` | Saved flights, stats, streak and the arrival summary |
+| `FlightScene.swift` | The live 3D cam, its cameras, and the plane turntable |
+| `FlightWorld.swift` | Runways, airport scenery, clouds, sky and light for the 3D cam |
+| `UIStyle.swift` | Shared look: corner radii, tiles and readable colours |
 | `AircraftView.swift` | Top-down 2D drawing of each aircraft (used for the shadow) |
 | `Resources/airports.tsv` | Every large, medium and small airport with its runways (built by `tools/build_airports.py`) |
 

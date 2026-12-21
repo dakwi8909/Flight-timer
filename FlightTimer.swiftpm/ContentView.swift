@@ -12,6 +12,14 @@ struct ContentView: View {
     @State private var followPlane = false
     @State private var mapPitch: Double = 0
     @AppStorage("mapLook") private var mapLook: MapLook = .satellite
+    /// Closer (below 1) or further (above 1) than the usual follow distance.
+    @State private var followZoom = 1.0
+    @State private var pinchStart: Double?
+    /// Live 3D cam or map while flying.
+    @State private var showCam = true
+    @State private var camAngle: CamAngle = .auto
+    /// Hides the panel for a clean full-screen view.
+    @State private var panelHidden = false
     // Focus flights.
     @State private var session = FocusSession()
     @State private var logbook = Logbook()
@@ -21,6 +29,9 @@ struct ContentView: View {
     @State private var showSettings = false
     @AppStorage(SettingsKey.passengerName) private var passengerName = ""
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Room for the whole layout, inside the safe area.
+    @State private var available = CGSize.zero
 
     enum MapLook: String, CaseIterable, Identifiable {
         case satellite = "Satellite"
@@ -58,6 +69,7 @@ struct ContentView: View {
 
     var body: some View {
         layout
+            .background { sizeReader }
             .overlay(alignment: .topTrailing) { mapButtons }
             .overlay(alignment: .top) { landedBanner }
             .onReceive(ticker) { now in
@@ -89,7 +101,13 @@ struct ContentView: View {
             .onChange(of: model.destination) { fitRoute() }
             .onChange(of: model.isRunning) { _, running in
                 // Follow the plane from pushback so you can watch the taxi and takeoff.
-                if running && model.elapsed < 1 { followPlane = true }
+                if running && model.elapsed < 1 {
+                    followPlane = true
+                    followZoom = 1
+                    showCam = true
+                    camAngle = .auto
+                    panelHidden = false
+                }
             }
             .task {
                 await airports.load()
@@ -100,30 +118,166 @@ struct ContentView: View {
 
     // MARK: Layout
 
+    private var sizeReader: some View {
+        GeometryReader { geo in
+            Color.clear
+                .onAppear { available = geo.size }
+                .onChange(of: geo.size) { _, size in available = size }
+        }
+        // The keyboard in a sheet mustn't look like a smaller screen.
+        .ignoresSafeArea(.keyboard)
+    }
+
+    /// Up to 400 points, less in Split View and on iPhone so the map keeps more than half.
+    private var sidebarWidth: CGFloat { min(400, max(320, available.width * 0.42)) }
+
+    /// Small iPhones: the panel drops the turntable so the map stays useful.
+    private var isShort: Bool { available.height > 0 && available.height < 700 }
+
+    private var motion: Animation? { reduceMotion ? nil : .snappy }
+
+    private func panelTransition(_ edge: Edge) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
+    }
+
+    /// The live view stops at the panel, so the plane sits in the middle of what you can see.
+    private var camEdges: Edge.Set {
+        if hidesPanel { return .all }
+        return useSidebar ? [.vertical, .trailing] : [.top, .horizontal]
+    }
+
     @ViewBuilder
     private var layout: some View {
         if useSidebar {
-            map.safeAreaInset(edge: .leading, spacing: 0) {
-                ScrollView {
-                    if session.isFlying {
-                        FocusHUD(session: session, model: model, blocker: blocker, isSidebar: true, onEnd: endFlightEarly)
-                            .padding(.vertical, 10)
-                    } else {
-                        ControlPanel(model: model, airports: airports, isSidebar: true, onBook: bookFlight)
-                            .padding(.vertical, 10)
+            stage.safeAreaInset(edge: .leading, spacing: 0) {
+                if !hidesPanel {
+                    ScrollView {
+                        if session.isFlying {
+                            FocusHUD(session: session, model: model, blocker: blocker, isSidebar: true, onEnd: endFlightEarly)
+                                .padding(.vertical, 10)
+                        } else {
+                            ControlPanel(model: model, airports: airports, isSidebar: true, onBook: bookFlight)
+                                .padding(.vertical, 10)
+                        }
                     }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.hidden)
+                    .frame(width: sidebarWidth)
+                    .transition(panelTransition(.leading))
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(width: horizontalSizeClass == .regular ? 400 : 360)
             }
         } else {
-            map.safeAreaInset(edge: .bottom) {
-                if session.isFlying {
+            stage.safeAreaInset(edge: .bottom) {
+                if hidesPanel {
+                    EmptyView()
+                } else if session.isFlying {
                     FocusHUD(session: session, model: model, blocker: blocker, onEnd: endFlightEarly)
+                        .transition(panelTransition(.bottom))
                 } else {
-                    ControlPanel(model: model, airports: airports, onBook: bookFlight)
+                    ControlPanel(model: model, airports: airports, showsPlane: !isShort, onBook: bookFlight)
                 }
             }
+        }
+    }
+
+    private var hidesPanel: Bool { panelHidden && session.isFlying }
+    private var camIsOn: Bool { showCam && session.isFlying }
+
+    /// The big picture: the map, or the live 3D cam during a flight.
+    @ViewBuilder
+    private var stage: some View {
+        if camIsOn {
+            Color.black
+                .ignoresSafeArea()
+                .overlay {
+                    FlightSceneView(model: model, angle: camAngle, seat: session.booking?.seat ?? "")
+                        .ignoresSafeArea(edges: camEdges)
+                }
+                .overlay(alignment: .bottom) { camBar }
+                .overlay(alignment: .top) { miniCountdown }
+        } else {
+            map
+                .overlay(alignment: .bottomLeading) { camCard }
+                .overlay(alignment: .top) { miniCountdown }
+        }
+    }
+
+    /// Camera angles, along the bottom of the live cam.
+    private var camBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(CamAngle.allCases) { angle in
+                    let on = angle == camAngle
+                    Button {
+                        camAngle = angle
+                    } label: {
+                        Label(angle.rawValue, systemImage: angle.symbol)
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(on ? AnyShapeStyle(model.plane.tint.strongFill) : AnyShapeStyle(.regularMaterial), in: Capsule())
+                            .foregroundStyle(.white)
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 14)
+        }
+        .environment(\.colorScheme, .dark)
+        .sensoryFeedback(.selection, trigger: camAngle)
+        .padding(.bottom, 10)
+    }
+
+    private var camCardSize: CGSize {
+        useSidebar && verticalSizeClass != .compact ? CGSize(width: 280, height: 168) : CGSize(width: 168, height: 104)
+    }
+
+    /// Small live picture of the plane on the map. Tap it to go full screen.
+    @ViewBuilder
+    private var camCard: some View {
+        if session.isFlying {
+            FlightSceneView(model: model, angle: .auto, interactive: false)
+                .frame(width: camCardSize.width, height: camCardSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous).strokeBorder(.white.opacity(0.7), lineWidth: 1.5))
+                .overlay(alignment: .topLeading) {
+                    Label("LIVE", systemImage: "circle.fill")
+                        .font(.caption2.weight(.heavy))
+                        .imageScale(.small)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.red.strongFill, in: Capsule())
+                        .padding(8)
+                }
+                .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation(motion) { showCam = true } }
+                .accessibilityElement()
+                .accessibilityLabel("Open the live 3D view")
+                .accessibilityAddTraits(.isButton)
+                .padding(.leading, 14)
+                .padding(.bottom, 32)          // clear of the Apple Maps logo and legal link
+        }
+    }
+
+    /// The time left, when the panel is hidden.
+    @ViewBuilder
+    private var miniCountdown: some View {
+        if hidesPanel {
+            HStack(spacing: 10) {
+                Image(systemName: model.state.phase.symbol).foregroundStyle(model.plane.tint.legible)
+                Text(Format.clock(model.remainingSeconds)).font(.title3.weight(.bold).monospacedDigit())
+                Text(model.destination.code).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+            .accessibilityElement(children: .combine)
+            .environment(\.colorScheme, .dark)
+            .padding(.top, 8)
         }
     }
 
@@ -141,11 +295,12 @@ struct ContentView: View {
 
     // MARK: Map
 
-    /// Size of the plane on screen: bigger aircraft look bigger, and it grows a little as you zoom in.
+    /// Size of the plane on screen. Zoomed right in it's drawn at its true size on the
+    /// runway; further out it stays big enough to see.
     private var planeIconSize: Double {
-        let byLength = 24 + 0.45 * model.plane.lengthM
-        let zoomBoost = min(2.2, max(1, 2_000_000 / max(mapDistance, 1)))
-        return byLength * zoomBoost
+        let byLength = 30 + 0.5 * model.plane.lengthM
+        let trueSize = model.plane.lengthM * 1_850 / max(mapDistance, 1)
+        return min(420, max(byLength, trueSize))
     }
 
     /// 0 on the ground, 1 at this plane's cruising altitude.
@@ -154,7 +309,7 @@ struct ContentView: View {
     }
 
     private var map: some View {
-        Map(position: $cameraPosition) {
+        Map(position: $cameraPosition, interactionModes: followPlane ? [.rotate, .pitch] : .all) {
             if model.isValidRoute {
                 // Planned track: runway, turns, great circle, final approach.
                 MapPolyline(coordinates: model.path.points, contourStyle: .geodesic)
@@ -190,7 +345,7 @@ struct ContentView: View {
                             .offset(x: 3 + 16 * height, y: 4 + 22 * height)
                         // The 3D plane, turned, pitched and banked like the real thing.
                         Aircraft3DView(plane: model.plane, yawDeg: yaw, pitchDeg: model.planePitch,
-                                       bankDeg: model.planeBank, mapPitchDeg: mapPitch, gearDown: model.gearDown)
+                                       bankDeg: model.planeBank, mapPitchDeg: mapPitch, gear: model.gearAmount)
                             .frame(width: size * 1.3, height: size * 1.3)
                             .scaleEffect(0.9 + 0.2 * height)
                     }
@@ -209,49 +364,96 @@ struct ContentView: View {
             mapDistance = context.camera.distance
             mapPitch = context.camera.pitch
         }
+        // While following, pinching changes the follow distance instead of fighting the camera.
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    guard followPlane else { return }
+                    let start = pinchStart ?? followZoom
+                    pinchStart = start
+                    setFollowZoom(start / max(value.magnification, 0.05))
+                }
+                .onEnded { _ in pinchStart = nil }
+        )
+    }
+
+    private func setFollowZoom(_ value: Double) {
+        followZoom = min(12, max(0.35, value))
     }
 
     private var mapButtons: some View {
-        VStack(spacing: 0) {
-            Menu {
-                Picker("Map", selection: $mapLook) {
-                    ForEach(MapLook.allCases) { look in
-                        Label(look.rawValue, systemImage: look.symbol).tag(look)
+        // Side by side, so they never reach down to the panel or the small live view.
+        HStack(alignment: .top, spacing: 8) {
+            if session.isFlying {
+                buttonGroup {
+                    roundButton(showCam ? "map" : "video.fill", showCam ? "Show the map" : "Show the live 3D view") {
+                        withAnimation(motion) { showCam.toggle() }
+                    }
+                    Divider().frame(width: 44)
+                    roundButton(panelHidden ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                panelHidden ? "Show the panel" : "Full screen") {
+                        withAnimation(motion) { panelHidden.toggle() }
                     }
                 }
-            } label: {
-                Image(systemName: mapLook.symbol)
-                    .frame(width: 44, height: 44)
+            } else {
+                buttonGroup {
+                    roundButton("book.closed", "Logbook") { showLogbook = true }
+                    Divider().frame(width: 44)
+                    roundButton("gearshape", "Settings") { showSettings = true }
+                }
             }
-            Divider().frame(width: 44)
-            Button {
-                showLogbook = true
-            } label: {
-                Image(systemName: "book.closed")
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Logbook")
-            Divider().frame(width: 44)
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Settings")
-            Divider().frame(width: 44)
-            Button {
-                followPlane.toggle()
-                if followPlane { centerOnPlane() } else { fitRoute() }
-            } label: {
-                Image(systemName: followPlane ? "location.fill" : "location")
-                    .frame(width: 44, height: 44)
+            if !camIsOn {
+                buttonGroup {
+                    Menu {
+                        Picker("Map", selection: $mapLook) {
+                            ForEach(MapLook.allCases) { look in
+                                Label(look.rawValue, systemImage: look.symbol).tag(look)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: mapLook.symbol).frame(width: 46, height: 46)
+                    }
+                    .accessibilityLabel("Map style")
+                    Divider().frame(width: 44)
+                    roundButton(followPlane ? "location.fill" : "location", "Follow the plane") {
+                        followPlane.toggle()
+                        if followPlane { centerOnPlane() } else { fitRoute() }
+                    }
+                    if followPlane {
+                        Divider().frame(width: 44)
+                        roundButton("plus.magnifyingglass", "Zoom in") { zoomFollow(by: 0.6) }
+                        Divider().frame(width: 44)
+                        roundButton("minus.magnifyingglass", "Zoom out") { zoomFollow(by: 1.7) }
+                    }
+                }
             }
         }
         .font(.title3)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
         .padding(.trailing, 12)
-        .padding(.top, 60)
+        .padding(.top, camIsOn ? 8 : 60)          // the map's compass sits above
+        .sensoryFeedback(.selection, trigger: showCam)
+        .sensoryFeedback(.selection, trigger: panelHidden)
+        .sensoryFeedback(.selection, trigger: followPlane)
+    }
+
+    private func zoomFollow(by factor: Double) {
+        setFollowZoom(followZoom * factor)
+        centerOnPlane()
+    }
+
+    private func buttonGroup<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) { content() }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+    }
+
+    private func roundButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .frame(width: 46, height: 46)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
     }
 
     @ViewBuilder
@@ -262,8 +464,10 @@ struct ContentView: View {
                 .font(.headline)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .background(.green, in: Capsule())
+                .lineLimit(2)
+                .background(Color.green.strongFill, in: Capsule())
                 .foregroundStyle(.white)
+                .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .transition(.move(edge: .top).combined(with: .opacity))
         }
@@ -271,7 +475,7 @@ struct ContentView: View {
 
     private func centerOnPlane() {
         // Close in on the runway for taxi, takeoff and landing; pull back as it climbs.
-        let distance = 4_000 + model.state.altitudeM * 110
+        let distance = (650 + model.state.altitudeM * 28) * followZoom
         cameraPosition = .camera(MapCamera(centerCoordinate: model.planeCoordinate,
                                            distance: distance,
                                            heading: mapHeading,
@@ -280,7 +484,7 @@ struct ContentView: View {
 
     private func fitRoute() {
         followPlane = false
-        withAnimation { cameraPosition = .automatic }
+        withAnimation(reduceMotion ? nil : .default) { cameraPosition = .automatic }
     }
 }
 
@@ -290,11 +494,23 @@ struct ControlPanel: View {
     @Bindable var model: FlightModel
     let airports: AirportStore
     var isSidebar = false
+    /// Off on small iPhones, where the turntable would push the map away.
+    var showsPlane = true
     /// Opens the boarding pass for the chosen route and plane.
     var onBook: () -> Void = {}
 
     @State private var choosing: Choosing?
     @State private var showSuggestions = false
+    @State private var gearDown = true
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var tint: Color { model.plane.tint }
+
+    private var showroomHeight: CGFloat {
+        guard isSidebar else { return 116 }
+        return verticalSizeClass == .compact ? 150 : 220
+    }
 
     enum Choosing: String, Identifiable {
         case from = "From", to = "To"
@@ -302,26 +518,19 @@ struct ControlPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            routePickers
-            Button {
-                showSuggestions = true
-            } label: {
-                Label("Suggest a flight for my timer", systemImage: "timer")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            if isSidebar { currentPlane }
+        VStack(spacing: isSidebar ? 14 : 10) {
+            if showsPlane { showroom }
             planePicker
+            routePickers
             stats
-            ProgressView(value: model.progress)
-                .tint(model.plane.tint)
             controls
         }
-        .padding(isSidebar ? 20 : 16)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-        .shadow(color: .black.opacity(isSidebar ? 0.15 : 0), radius: 10)
+        .padding(isSidebar ? 18 : 14)
+        .panelSurface(isSidebar: isSidebar)
+        .dynamicTypeSize(UIStyle.typeLimit(sidebar: isSidebar))
+        .tint(tint.legible)
+        .sensoryFeedback(.selection, trigger: model.plane)
+        .sensoryFeedback(.impact(weight: .light), trigger: model.origin)
         .padding(.horizontal, isSidebar ? 14 : 10)
         .padding(.bottom, 4)
         .sheet(isPresented: $showSuggestions) {
@@ -344,7 +553,9 @@ struct ControlPanel: View {
                 model.swapAirports()
             } label: {
                 Image(systemName: "arrow.left.arrow.right.circle.fill")
-                    .font(.title2)
+                    .font(.title)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Swap airports")
             airportButton(.to, model.destination)
@@ -370,26 +581,78 @@ struct ControlPanel: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
-            .background(Color(.systemBackground).opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+            .tileSurface()
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Choose another airport")
     }
 
     // MARK: Planes
 
-    private var currentPlane: some View {
-        HStack(spacing: 14) {
-            AircraftPicture(plane: model.plane)
-                .frame(width: 96, height: 96)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(model.plane.name).font(.headline)
-                Text(model.plane.kind).font(.subheadline).foregroundStyle(.secondary)
-                Text("\(Int(model.plane.cruiseKmh)) km/h · \(model.plane.seats) seats · \(Int(model.plane.rangeKm).formatted()) km range")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    /// The plane on a turntable: drag to spin, pinch to zoom, and a lever for the landing gear.
+    private var showroom: some View {
+        let plane = model.plane
+        return HangarSceneView(plane: plane, gearDown: gearDown)
+            .frame(height: showroomHeight)
+            .background {
+                ZStack {
+                    LinearGradient(colors: [plane.tint.opacity(0.45), plane.tint.opacity(0.08)],
+                                   startPoint: .top, endPoint: .bottom)
+                    Ellipse()
+                        .fill(.black.opacity(0.16))
+                        .blur(radius: 14)
+                        .frame(height: isSidebar ? 34 : 20)
+                        .padding(.horizontal, 50)
+                        .offset(y: showroomHeight * 0.27)
+                }
             }
-            Spacer(minLength: 0)
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(plane.name)
+                        .font(isSidebar ? .title2.weight(.bold) : .headline)
+                    Text(plane.kind)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topTrailing) {
+                if !Aircraft3D.hasFixedGear(plane) {
+                    Button {
+                        gearDown.toggle()
+                    } label: {
+                        Label(gearDown ? "Gear up" : "Gear down",
+                              systemImage: gearDown ? "arrow.up.to.line" : "arrow.down.to.line")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(.thinMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .sensoryFeedback(.impact(weight: .medium), trigger: gearDown)
+                    .padding(10)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if isSidebar { planeFacts(plane) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: UIStyle.cardRadius, style: .continuous))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: plane.name)
+    }
+
+    private func planeFacts(_ plane: Plane) -> some View {
+        HStack(spacing: 14) {
+            Label("\(Int(plane.cruiseKmh).formatted()) km/h", systemImage: "speedometer")
+            Label("\(plane.seats)", systemImage: "person.2.fill")
+            Label("\(Int(plane.rangeKm).formatted()) km", systemImage: "fuelpump.fill")
         }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.bottom, 8)
+        .allowsHitTesting(false)
     }
 
     @ViewBuilder
@@ -419,7 +682,7 @@ struct ControlPanel: View {
     private func planeCard(_ plane: Plane) -> some View {
         let selected = plane == model.plane
         return Button {
-            withAnimation { model.plane = plane }
+            withAnimation(reduceMotion ? nil : .snappy) { model.plane = plane }
         } label: {
             HStack(spacing: 6) {
                 AircraftPicture(plane: plane)
@@ -439,102 +702,41 @@ struct ControlPanel: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(selected ? plane.tint.opacity(0.25) : Color.secondary.opacity(0.1))
+                RoundedRectangle(cornerRadius: UIStyle.tileRadius, style: .continuous)
+                    .fill(selected ? plane.tint.opacity(0.22) : Color.primary.opacity(0.07))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(selected ? plane.tint : .clear, lineWidth: 2)
+                RoundedRectangle(cornerRadius: UIStyle.tileRadius, style: .continuous)
+                    .strokeBorder(selected ? plane.tint : .clear, lineWidth: 2)
             )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: Stats
 
     private var stats: some View {
-        VStack(spacing: 6) {
-            phaseRow
-            HStack(alignment: .top) {
-                stat("Distance", model.isValidRoute ? Format.distance(model.distanceKm) : "—")
-                stat("Gate to gate", model.isValidRoute ? Format.hoursMinutes(model.flightHours) : "—")
+        let ok = model.isValidRoute
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                StatTile(label: "Flight time", value: ok ? Format.hoursMinutes(model.flightHours) : "—", symbol: "clock.fill")
+                StatTile(label: "Distance", value: ok ? "\(Int(model.distanceKm.rounded()).formatted()) km" : "—", symbol: "ruler")
+                StatTile(label: "Arrives", value: ok ? arrivalTime : "—", symbol: "airplane.arrival")
             }
-            HStack(alignment: .top) {
-                stat("Time left", model.isValidRoute ? Format.clock(model.remainingSeconds) : "—",
-                     big: true)
-                stat("Lands at", model.isValidRoute
-                     ? Date.now.addingTimeInterval(model.remainingSeconds)
-                        .formatted(date: .omitted, time: .shortened)
-                     : "—",
-                     big: true)
-            }
-            if !model.isValidRoute {
-                note("Pick two different airports.", color: .orange)
+            if !ok {
+                note("Pick two different airports.", color: Color.orange.legible)
             } else if model.isBeyondRange {
                 note("Beyond the \(model.plane.name)'s range (\(Int(model.plane.rangeKm).formatted()) km) — it would need fuel stops.",
-                     color: .orange)
-            } else {
-                note("Real time: 30 s taxi each way, takeoff, climb, cruise, descent and landing.",
-                     color: .secondary)
+                     color: Color.orange.legible)
+            } else if let out = model.path.departureRunway, let arrive = model.path.arrivalRunway, isSidebar {
+                note("Departs runway \(out), lands on runway \(arrive).", color: .secondary)
             }
         }
     }
 
-    private var phaseRow: some View {
-        let state = model.state
-        return HStack(spacing: 10) {
-            Image(systemName: state.phase.symbol)
-                .font(.title3)
-                .foregroundStyle(model.plane.tint)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(state.phase.rawValue)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if let runway = runwayText(for: state.phase) {
-                    Text(runway)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 4)
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(Format.altitude(state.altitudeM))
-                Text("\(Int(state.speedKmh.rounded())) km/h")
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(model.plane.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func runwayText(for phase: FlightPhase) -> String? {
-        switch phase {
-        case .atGate, .taxiOut, .takeoff, .climb:
-            model.path.departureRunway.map { "\(model.origin.code) runway \($0)" }
-        case .descent, .landing, .taxiIn, .arrived:
-            model.path.arrivalRunway.map { "\(model.destination.code) runway \($0)" }
-        case .cruise:
-            nil
-        }
-    }
-
-    private func stat(_ label: String, _ value: String, big: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label.uppercased())
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(big ? .title2.weight(.bold).monospacedDigit() : .subheadline.weight(.semibold))
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var arrivalTime: String {
+        Date.now.addingTimeInterval(model.flightSeconds).formatted(date: .omitted, time: .shortened)
     }
 
     private func note(_ text: String, color: Color) -> some View {
@@ -546,15 +748,48 @@ struct ControlPanel: View {
 
     // MARK: Controls
 
+    @ViewBuilder
     private var controls: some View {
+        if isSidebar {
+            VStack(spacing: 10) {
+                suggestButton("Suggest a flight for my timer")
+                bookButton
+            }
+        } else {
+            // One row on iPhone: the map needs the height.
+            HStack(spacing: 8) {
+                suggestButton("Timer")
+                    .fixedSize()
+                    .accessibilityLabel("Suggest a flight for my timer")
+                bookButton
+            }
+        }
+    }
+
+    private func suggestButton(_ title: String) -> some View {
         Button {
-            onBook()
+            showSuggestions = true
         } label: {
-            Label("Book flight", systemImage: "ticket")
+            Label(title, systemImage: "timer")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: isSidebar ? .infinity : nil)
+                .padding(.vertical, 3)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+    }
+
+    private var bookButton: some View {
+        Button(action: onBook) {
+            Label("Book flight", systemImage: "ticket.fill")
+                .font(.headline)
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, 3)
         }
         .buttonStyle(.borderedProminent)
-        .tint(model.plane.tint)
+        .buttonBorderShape(.capsule)
+        .tint(tint.strongFill)
         .controlSize(.large)
         .disabled(!model.isValidRoute)
     }
@@ -562,6 +797,7 @@ struct ControlPanel: View {
 
 // MARK: - Airport search
 
+@MainActor
 struct AirportPickerSheet: View {
     let title: String
     let store: AirportStore
@@ -570,8 +806,66 @@ struct AirportPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var size: Airport.Size?
+    @State private var recent: [Airport] = []
+    @State private var popular: [Airport] = []
+    /// Idents of the last airports picked, newest first, separated by commas.
+    @AppStorage("recentAirports") private var recentIdents = ""
+
+    private static let popularIdents = ["EGLL", "KJFK", "LFPG", "OMDB", "RJTT", "WSSS", "KLAX", "YSSY"]
 
     private var results: [Airport] { store.search(query, size: size) }
+    private var showsQuickPicks: Bool {
+        size == nil && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func findQuickPicks() {
+        guard store.isLoaded else { return }
+        recent = recentIdents.split(separator: ",").compactMap { store.airport(ident: String($0)) }
+        let shown = Set(recent.map(\.ident))
+        popular = Self.popularIdents.filter { !shown.contains($0) }.compactMap { store.airport(ident: $0) }
+    }
+
+    private func choose(_ airport: Airport) {
+        var idents = recentIdents.split(separator: ",").map(String.init)
+        idents.removeAll { $0 == airport.ident }
+        idents.insert(airport.ident, at: 0)
+        recentIdents = idents.prefix(5).joined(separator: ",")
+        selection = airport
+        dismiss()
+    }
+
+    private func airportButton(_ airport: Airport) -> some View {
+        Button {
+            choose(airport)
+        } label: {
+            AirportRow(airport: airport, selected: airport == selection)
+        }
+        .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder
+    private var airportSections: some View {
+        if showsQuickPicks {
+            if !recent.isEmpty {
+                Section("Recent") {
+                    ForEach(recent) { airportButton($0) }
+                }
+            }
+            if !popular.isEmpty {
+                Section("Popular") {
+                    ForEach(popular) { airportButton($0) }
+                }
+            }
+        }
+        let found = results
+        if found.isEmpty {
+            ContentUnavailableView.search(text: query)
+        } else {
+            Section(showsQuickPicks ? "All airports" : "Results") {
+                ForEach(found) { airportButton($0) }
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -599,23 +893,14 @@ struct AirportPickerSheet: View {
                         ProgressView()
                         Text("Loading airports…").foregroundStyle(.secondary)
                     }
-                } else if results.isEmpty {
-                    ContentUnavailableView.search(text: query)
                 } else {
-                    ForEach(results) { airport in
-                        Button {
-                            selection = airport
-                            dismiss()
-                        } label: {
-                            AirportRow(airport: airport, selected: airport == selection)
-                        }
-                        .foregroundStyle(.primary)
-                    }
+                    airportSections
                 }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Name, city, country or code")
             .autocorrectionDisabled()
+            .task(id: store.isLoaded) { findQuickPicks() }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -646,12 +931,7 @@ struct AirportRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Text(airport.size.label)
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(airport.size.color.opacity(0.2), in: Capsule())
-                .foregroundStyle(airport.size.color)
+            AirportSizeBadge(size: airport.size)
             if selected {
                 Image(systemName: "checkmark").foregroundStyle(.tint)
             }

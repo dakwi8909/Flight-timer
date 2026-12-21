@@ -205,6 +205,7 @@ struct TimerSuggestionsSheet: View {
     let store: AirportStore
     @Environment(\.dismiss) private var dismiss
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var minutes: Int = 25
     @State private var sizes: Set<Airport.Size> = [.large, .medium]
     @State private var results: [TimerSuggestion] = []
@@ -248,6 +249,8 @@ struct TimerSuggestionsSheet: View {
             .task(id: requestKey) {
                 await compute()
             }
+            .sensoryFeedback(.selection, trigger: minutes)
+            .sensoryFeedback(.selection, trigger: sizes)
         }
     }
 
@@ -269,7 +272,9 @@ struct TimerSuggestionsSheet: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Text(SuggestionFormat.duration(targetSeconds))
-                    .font(.system(size: 44, weight: .bold, design: .rounded))
+                    .font(.system(size: 50, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
@@ -279,15 +284,16 @@ struct TimerSuggestionsSheet: View {
                 HStack(spacing: 8) {
                     ForEach(Self.quickMinutes, id: \.self) { m in
                         Button {
-                            withAnimation(.snappy) { minutes = m }
+                            withAnimation(reduceMotion ? nil : .snappy) { minutes = m }
                         } label: {
                             Text(SuggestionFormat.chip(m))
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(m == minutes ? Color.accentColor : Color.secondary.opacity(0.15),
+                                .background(m == minutes ? model.plane.tint.strongFill : Color.primary.opacity(0.07),
                                             in: Capsule())
                                 .foregroundStyle(m == minutes ? Color.white : Color.primary)
+                                .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(m == minutes ? .isSelected : [])
@@ -314,9 +320,9 @@ struct TimerSuggestionsSheet: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
                             .frame(maxWidth: .infinity)
-                            .background(on ? size.color.opacity(0.18) : Color.secondary.opacity(0.08),
+                            .background(on ? size.color.opacity(0.18) : Color.primary.opacity(0.07),
                                         in: Capsule())
-                            .foregroundStyle(on ? size.color : Color.secondary)
+                            .foregroundStyle(on ? size.color.legible : Color.secondary)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -357,7 +363,7 @@ struct TimerSuggestionsSheet: View {
                         model.destination = suggestion.destination
                         dismiss()
                     } label: {
-                        SuggestionRowView(suggestion: suggestion, targetSeconds: targetSeconds)
+                        SuggestionRowView(suggestion: suggestion, targetSeconds: targetSeconds, tint: model.plane.tint)
                     }
                     .buttonStyle(.plain)
                 }
@@ -384,6 +390,8 @@ struct TimerSuggestionsSheet: View {
         } actions: {
             Button("Use \(minimumMinutes) min") { minutes = max(1, minimumMinutes) }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(model.plane.tint.strongFill)
         }
     }
 
@@ -420,6 +428,7 @@ struct TimerSuggestionsSheet: View {
             Label("Try another plane", systemImage: "airplane")
         }
         .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
     }
 
     // MARK: Actions
@@ -497,14 +506,15 @@ private struct SuggestionSearchResult {
 private struct SuggestionRowView: View {
     let suggestion: TimerSuggestion
     let targetSeconds: Double
+    let tint: Color
 
     private var airport: Airport { suggestion.destination }
     private var difference: Double { suggestion.seconds - targetSeconds }
 
     private var differenceColor: Color {
         let d = abs(difference)
-        if d <= 60 { return .green }
-        if d <= 180 { return .orange }
+        if d <= 60 { return Color.green.legible }
+        if d <= 180 { return Color.orange.legible }
         return .secondary
     }
 
@@ -517,21 +527,16 @@ private struct SuggestionRowView: View {
             Image(systemName: "location.north.fill")
                 .font(.system(size: 15, weight: .semibold))
                 .rotationEffect(.degrees(suggestion.bearing))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(tint.legible)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.accentColor.opacity(0.12)))
+                .background(Circle().fill(tint.opacity(0.15)))
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(airport.code)
                         .font(.headline.monospaced())
-                    Text(airport.size.label)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(airport.size.color.opacity(0.15), in: Capsule())
-                        .foregroundStyle(airport.size.color)
+                    AirportSizeBadge(size: airport.size)
                 }
                 Text(airport.name)
                     .font(.subheadline)

@@ -150,6 +150,12 @@ struct FlightProfile {
                      phaseProgress: min(1, max(0, τ / seg.duration)))
     }
 
+    /// The stage being flown at a given time; nil before pushback and after arrival.
+    func segment(at time: Double) -> Segment? {
+        guard time > 0, time < totalSeconds else { return nil }
+        return segments.last { $0.start <= time }
+    }
+
     /// The time at which the plane has covered a given fraction of the route.
     func time(forFraction f: Double) -> Double {
         guard f > 0 else { return 0 }
