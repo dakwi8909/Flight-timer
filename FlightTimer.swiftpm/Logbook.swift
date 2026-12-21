@@ -532,7 +532,9 @@ struct ArrivalSummaryView: View {
                 .padding(10)
             VStack(spacing: 2) {
                 Text(entry.completed ? "ARRIVED" : "DIVERTED")
-                    .font(.system(size: 24, weight: .black, design: .rounded))
+                    .font(.system(size: 22, weight: .black, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 Text(entry.booking.destinationCode)
                     .font(.system(size: 16, weight: .bold, design: .monospaced))
                 Text(entry.endedAt.formatted(.dateTime.day().month(.abbreviated).year()).uppercased())

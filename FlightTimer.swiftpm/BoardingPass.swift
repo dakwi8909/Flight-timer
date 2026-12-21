@@ -15,6 +15,7 @@ struct BoardingPassSheet: View {
     @State private var showSeatMap = false
     @State private var stubTorn = false
     @State private var isBoarding = false
+    @State private var cutProgress: CGFloat = 0
 
     init(booking: Booking, plane: Plane, onBoard: @escaping (Booking) -> Void) {
         self._booking = State(initialValue: booking)
@@ -32,7 +33,10 @@ struct BoardingPassSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    BoardingPassCard(booking: $booking, plane: plane, stubTorn: stubTorn)
+                    BoardingPassCard(booking: $booking, plane: plane, stubTorn: stubTorn,
+                                     cutProgress: $cutProgress,
+                                     canCut: !booking.seat.isEmpty && !isBoarding,
+                                     onCut: board)
                         .frame(maxWidth: 520)
 
                     Button {
@@ -63,7 +67,7 @@ struct BoardingPassSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                boardButton
+                cutHint
             }
             .sheet(isPresented: $showSeatMap) {
                 SeatMapSheet(plane: plane, layout: layout,
@@ -71,10 +75,14 @@ struct BoardingPassSheet: View {
             }
         }
         .interactiveDismissDisabled(isBoarding)
+        .sensoryFeedback(.success, trigger: stubTorn)
         .onAppear {
             booking.departure = Date()
             if booking.seat.isEmpty {
-                booking.seat = layout.suggestedWindowSeat(seed: booking.id.uuidString) ?? ""
+                // Choosing a seat comes first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    showSeatMap = true
+                }
             }
         }
         .onChange(of: booking.passengerName) { _, newValue in
@@ -82,24 +90,35 @@ struct BoardingPassSheet: View {
         }
     }
 
-    private var boardButton: some View {
-        Button {
-            board()
-        } label: {
-            Label("Board", systemImage: "airplane.departure")
-                .font(.headline)
-                .frame(maxWidth: 520)
-                .padding(.vertical, 6)
+    private var cutHint: some View {
+        VStack(spacing: 6) {
+            if booking.seat.isEmpty {
+                Button {
+                    showSeatMap = true
+                } label: {
+                    Label("Choose your seat to board", systemImage: "carseat.right.fill")
+                        .font(.headline)
+                        .frame(maxWidth: 520)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .tint(plane.tint)
+            } else {
+                Label(isBoarding ? "Boarding…" : "Slide your finger along the dotted line to tear off the stub and board",
+                      systemImage: isBoarding ? "airplane.departure" : "scissors")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(plane.tint)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 520)
+                    .padding(.vertical, 10)
+            }
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .tint(plane.tint)
-        .disabled(booking.seat.isEmpty || isBoarding)
         .padding(.horizontal)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .background(.bar)
+        .accessibilityAction(named: "Board") { board() }
     }
 
     private func board() {
@@ -113,11 +132,12 @@ struct BoardingPassSheet: View {
             savedName = trimmed
         }
         booking.departure = Date()
-        withAnimation(.easeIn(duration: 0.5)) {
+        cutProgress = 1
+        withAnimation(.easeIn(duration: 0.6)) {
             stubTorn = true
         }
         let finished = booking
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             onBoard(finished)
         }
     }
@@ -136,6 +156,9 @@ private struct BoardingPassCard: View {
     @Binding var booking: Booking
     let plane: Plane
     let stubTorn: Bool
+    @Binding var cutProgress: CGFloat
+    let canCut: Bool
+    let onCut: () -> Void
 
     let notch: CGFloat = 14
     let corner: CGFloat = 20
@@ -144,8 +167,9 @@ private struct BoardingPassCard: View {
         VStack(spacing: 0) {
             mainPart
             stubPart
-                .rotationEffect(.degrees(stubTorn ? 9 : 0), anchor: .topLeading)
-                .offset(x: stubTorn ? 50 : 0, y: stubTorn ? 160 : 0)
+                // As the cut goes left to right the stub sags from the uncut end.
+                .rotationEffect(.degrees(stubTorn ? 9 : Double(cutProgress) * 2.5), anchor: .topTrailing)
+                .offset(x: stubTorn ? 50 : 0, y: stubTorn ? 220 : cutProgress * 6)
                 .opacity(stubTorn ? 0 : 1)
         }
         // The card is printed paper: keep it light in dark mode too.
@@ -333,6 +357,55 @@ private struct BoardingPassCard: View {
                         style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [5, 5]))
                 .frame(height: 1)
                 .padding(.horizontal, notch + 6)
+        }
+        .overlay(alignment: .top) {
+            cutter
+                .frame(height: 56)
+                .offset(y: -28)
+        }
+    }
+
+    /// The perforation you slide your finger along. The cut part turns into a clean gap
+    /// and a pair of scissors follows the finger.
+    private var cutter: some View {
+        GeometryReader { geo in
+            let inset = notch + 6
+            let width = max(geo.size.width - inset * 2, 1)
+            let midY = geo.size.height / 2
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                Rectangle()
+                    .fill(BoardingPassPalette.ink.opacity(0.55))
+                    .frame(width: width * cutProgress, height: 2)
+                    .position(x: inset + width * cutProgress / 2, y: midY)
+                Image(systemName: "scissors")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(9)
+                    .background(Circle().fill(plane.tint).shadow(radius: 3, y: 1))
+                    .position(x: inset + width * cutProgress, y: midY)
+                    .opacity(stubTorn || !canCut ? 0 : 1)
+            }
+            .contentShape(Rectangle())
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard canCut else { return }
+                        let p = min(max((value.location.x - inset) / width, 0), 1)
+                        // Cut forward only, following the finger from where the cut is.
+                        if p > cutProgress, p - cutProgress < 0.35 {
+                            cutProgress = p
+                        }
+                        if cutProgress > 0.97 { onCut() }
+                    }
+                    .onEnded { _ in
+                        guard canCut, cutProgress <= 0.97 else { return }
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            cutProgress = 0
+                        }
+                    },
+                including: canCut ? .all : .none
+            )
         }
     }
 }
@@ -704,7 +777,8 @@ private struct SeatMapSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Confirm") { dismiss() }
+                        .disabled(selected.isEmpty)
                 }
             }
             .sensoryFeedback(.selection, trigger: selected)
