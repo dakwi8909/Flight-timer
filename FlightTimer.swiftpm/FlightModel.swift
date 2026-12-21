@@ -67,6 +67,7 @@ final class FlightModel {
         if hasLanded { resetFlight() }
         isRunning = true
         lastTick = .now
+        Self.requestNotificationPermission()
         rescheduleNotification()
     }
 
@@ -116,12 +117,23 @@ final class FlightModel {
 
     private static let notificationID = "flight-landing"
 
-    static func requestNotificationPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    /// Notifications only work when running as a proper app with a bundle identifier.
+    private static var notificationCenter: UNUserNotificationCenter? {
+        guard Bundle.main.bundleIdentifier != nil,
+              Bundle.main.bundleURL.pathExtension == "app" else { return nil }
+        return UNUserNotificationCenter.current()
+    }
+
+    private static var askedPermission = false
+
+    private static func requestNotificationPermission() {
+        guard !askedPermission else { return }
+        askedPermission = true
+        notificationCenter?.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     private func cancelNotification() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
+        Self.notificationCenter?.removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
     }
 
     private func rescheduleNotification() {
@@ -135,7 +147,7 @@ final class FlightModel {
         content.body = "Your \(plane.name) from \(origin.code) has arrived at \(destination.code)."
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-        UNUserNotificationCenter.current().add(
+        Self.notificationCenter?.add(
             UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: trigger)
         )
     }
@@ -150,6 +162,7 @@ enum Format {
     }
 
     static func clock(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "--:--" }
         let s = Int(seconds.rounded(.up))
         let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
         return h > 0

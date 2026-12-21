@@ -85,17 +85,46 @@ struct Airport: Identifiable, Hashable {
 final class AirportStore {
     private(set) var airports: [Airport] = []
     private(set) var isLoaded = false
+    private(set) var loadFailed = false
 
     func load() async {
         guard !isLoaded else { return }
         let loaded = await Task.detached(priority: .userInitiated) { AirportStore.readBundledFile() }.value
-        airports = loaded
+        // If the file can't be found, still offer the starting airports rather than nothing.
+        airports = loaded.isEmpty ? [Airport.jfk, Airport.lhr] : loaded
+        loadFailed = loaded.isEmpty
         isLoaded = true
     }
 
+    /// Finds airports.tsv without using `Bundle.module`, which stops the app
+    /// if Swift Playgrounds put the resource somewhere it doesn't expect.
+    nonisolated private static func airportsFileURL() -> URL? {
+        let name = "airports", ext = "tsv"
+        if let url = Bundle.main.url(forResource: name, withExtension: ext) { return url }
+        if let url = Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Resources") { return url }
+        // Resource bundles that Swift packages place inside the app.
+        let nested = Bundle.main.urls(forResourcesWithExtension: "bundle", subdirectory: nil) ?? []
+        for bundleURL in nested {
+            if let bundle = Bundle(url: bundleURL),
+               let url = bundle.url(forResource: name, withExtension: ext)
+                   ?? bundle.url(forResource: name, withExtension: ext, subdirectory: "Resources") {
+                return url
+            }
+        }
+        for bundle in Bundle.allBundles + Bundle.allFrameworks {
+            if let url = bundle.url(forResource: name, withExtension: ext) { return url }
+        }
+        // Last resort: search the app folder.
+        if let walker = FileManager.default.enumerator(at: Bundle.main.bundleURL, includingPropertiesForKeys: nil) {
+            for case let url as URL in walker where url.lastPathComponent == "\(name).\(ext)" {
+                return url
+            }
+        }
+        return nil
+    }
+
     nonisolated private static func readBundledFile() -> [Airport] {
-        guard let url = Bundle.module.url(forResource: "airports", withExtension: "tsv")
-                ?? Bundle.main.url(forResource: "airports", withExtension: "tsv"),
+        guard let url = airportsFileURL(),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         var result: [Airport] = []
         result.reserveCapacity(50_000)

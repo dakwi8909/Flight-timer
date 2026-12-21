@@ -30,7 +30,6 @@ struct ContentView: View {
             }
             .onChange(of: model.origin) { fitRoute() }
             .onChange(of: model.destination) { fitRoute() }
-            .onAppear { FlightModel.requestNotificationPermission() }
             .task { await airports.load() }
     }
 
@@ -412,7 +411,10 @@ struct AirportPickerSheet: View {
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
                 } footer: {
-                    if store.isLoaded {
+                    if store.loadFailed {
+                        Text("Couldn't load the airport list. Please report this.")
+                            .foregroundStyle(.red)
+                    } else if store.isLoaded {
                         Text("\(store.count(size: size).formatted()) airports. Search by name, city, country or code.")
                     }
                 }
