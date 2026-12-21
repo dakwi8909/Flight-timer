@@ -106,7 +106,7 @@ struct BoardingPassSheet: View {
                 .tint(plane.tint)
             } else {
                 Label(isBoarding ? "Boarding…" : "Slide your finger along the dotted line to tear off the stub and board",
-                      systemImage: isBoarding ? "airplane.departure" : "scissors")
+                      systemImage: isBoarding ? "airplane.departure" : "hand.draw")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(plane.tint)
                     .multilineTextAlignment(.center)
@@ -366,7 +366,7 @@ private struct BoardingPassCard: View {
     }
 
     /// The perforation you slide your finger along. The cut part turns into a clean gap
-    /// and a pair of scissors follows the finger.
+    /// as the finger moves.
     private var cutter: some View {
         GeometryReader { geo in
             let inset = notch + 6
@@ -378,13 +378,6 @@ private struct BoardingPassCard: View {
                     .fill(BoardingPassPalette.ink.opacity(0.55))
                     .frame(width: width * cutProgress, height: 2)
                     .position(x: inset + width * cutProgress / 2, y: midY)
-                Image(systemName: "scissors")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(9)
-                    .background(Circle().fill(plane.tint).shadow(radius: 3, y: 1))
-                    .position(x: inset + width * cutProgress, y: midY)
-                    .opacity(stubTorn || !canCut ? 0 : 1)
             }
             .contentShape(Rectangle())
             .highPriorityGesture(
