@@ -180,6 +180,8 @@ struct RunwaySpec: Equatable {
     /// Distance from the start of the runway to where the taxiway joins.
     var taxiwayAt: Double
     var turnRadius: Double
+    /// Which side of the runway the terminal is on: 1 = right, -1 = left.
+    var side = 1.0
 
     static func opposite(of ident: String) -> String {
         guard let number = Int(ident.prefix { $0.isNumber }) else { return "" }
@@ -353,7 +355,9 @@ enum FlightWorld {
     /// Swaps the made-up grass and trees for a faint grain over the satellite picture, so the
     /// ground still rushes past close to the wheels, where the picture is soft.
     static func usePhotoGround(_ airport: SCNNode) {
-        airport.childNode(withName: "trees", recursively: false)?.isHidden = true
+        for name in ["trees", "parallel"] {
+            airport.childNode(withName: name, recursively: false)?.isHidden = true
+        }
         guard let lawn = airport.childNode(withName: "lawn", recursively: false),
               let material = lawn.geometry?.firstMaterial else { return }
         material.diffuse.contents = grain
@@ -375,7 +379,7 @@ enum FlightWorld {
     }()
 
     /// The curve the plane taxis along, as (x, z) points: off the apron, then onto the runway
-    /// (or the same thing in reverse after landing).
+    /// (or the same thing in reverse after landing). Always worked out for the right-hand side.
     static func taxiCurve(_ s: RunwaySpec, straight: Double = 260) -> [(x: Double, z: Double)] {
         var points: [(x: Double, z: Double)] = [(s.turnRadius + straight, -s.taxiwayAt), (s.turnRadius, -s.taxiwayAt)]
         for i in 1...16 {
@@ -406,15 +410,21 @@ enum FlightWorld {
             // Mirrored along the runway: rolls out first, then turns off to the right.
             curve = curve.map { (x: $0.x, z: -2 * s.taxiwayAt - $0.z) }
         }
+        let sd = s.side
+        curve = curve.map { (x: $0.x * sd, z: $0.z) }
         let taxiWidth = max(15, s.width * 0.5)
         let apronX = s.turnRadius + straight + 120
         var taxi = MeshBuilder()
-        taxi.flat(x: (apronX + half) / 2, z: -s.taxiwayAt, width: apronX - half + 30, length: taxiWidth)
-        taxi.flat(x: apronX + 60, z: -s.taxiwayAt, width: 260, length: 560)
+        taxi.flat(x: sd * (apronX + half) / 2, z: -s.taxiwayAt, width: apronX - half + 30, length: taxiWidth)
+        taxi.flat(x: sd * (apronX + 60), z: -s.taxiwayAt, width: 260, length: 560)
         taxi.ribbon(curve, width: taxiWidth)
-        // A long parallel taxiway joins everything up.
-        taxi.flat(x: s.turnRadius + 130, z: mid, width: taxiWidth, length: len)
         root.addChildNode(layer(taxi.node(matte(UIColor(white: 0.40, alpha: 1))), -95))
+        // A long parallel taxiway joins everything up. The satellite picture has the real ones.
+        var parallel = MeshBuilder()
+        parallel.flat(x: sd * (s.turnRadius + 130), z: mid, width: taxiWidth, length: len)
+        let madeUp = layer(parallel.node(matte(UIColor(white: 0.40, alpha: 1))), -96)
+        madeUp.name = "parallel"
+        root.addChildNode(madeUp)
         root.addChildNode(layer(tiled(x: 0, z: mid, width: s.width, length: len, tile: 24, material: matte(asphalt)), -94))
 
         // Rubber marks where planes touch down.
@@ -467,7 +477,6 @@ enum FlightWorld {
         // Yellow taxi line.
         var yellow = MeshBuilder()
         yellow.ribbon(curve, width: 0.8)
-        yellow.flat(x: s.turnRadius + 130, z: mid, width: 0.6, length: len)
         root.addChildNode(layer(yellow.node(matte(UIColor(red: 0.98, green: 0.78, blue: 0.10, alpha: 1))), -90))
 
         addLights(to: root, spec: s, curve: curve)
@@ -527,14 +536,14 @@ enum FlightWorld {
         }
         // Glide-path lights beside the touchdown point: two white, two red.
         for i in 0..<4 {
-            let px = -half - 14 - Double(i) * 6
+            let px = -s.side * (half + 14 + Double(i) * 6)
             if i < 2 { white.box(x: px, y: 0.4, z: -300, width: 1.4, height: 0.9, length: 0.8) }
             else { red.box(x: px, y: 0.4, z: -300, width: 1.4, height: 0.9, length: 0.8) }
         }
         let edge = max(15, s.width * 0.5) / 2 + 1
         var tx = half + 25
         while tx < s.turnRadius + 260 {
-            for side in [1.0, -1.0] { blue.box(x: tx, y: 0.1, z: -s.taxiwayAt + side * edge, width: 0.4, height: 0.4, length: 0.4) }
+            for side in [1.0, -1.0] { blue.box(x: s.side * tx, y: 0.1, z: -s.taxiwayAt + side * edge, width: 0.4, height: 0.4, length: 0.4) }
             tx += 22
         }
         let lights: [(MeshBuilder, UIColor)] = [
@@ -553,22 +562,43 @@ enum FlightWorld {
         let roof = matte(UIColor(white: 0.52, alpha: 1))
         let glass = Aircraft3D.pbr(diffuse: UIColor(red: 0.18, green: 0.30, blue: 0.42, alpha: 1), metalness: 0.7, roughness: 0.12)
         let big = s.width > 40
+        let sd = s.side
         let cx = apronX + 130, cz = -s.taxiwayAt
         var walls = MeshBuilder(), roofs = MeshBuilder(), windows = MeshBuilder()
         // Terminal with a glass front and a control tower.
         let tl = big ? 420.0 : 90.0, th = big ? 22.0 : 9.0
-        walls.box(x: cx + 60, y: 0, z: cz, width: 70, height: th, length: tl)
-        windows.box(x: cx + 24, y: th * 0.25, z: cz, width: 3, height: th * 0.5, length: tl * 0.96)
-        roofs.box(x: cx + 58, y: th, z: cz, width: 84, height: 2, length: tl + 16)
+        walls.box(x: sd * (cx + 60), y: 0, z: cz, width: 70, height: th, length: tl)
+        windows.box(x: sd * (cx + 24), y: th * 0.25, z: cz, width: 3, height: th * 0.5, length: tl * 0.96)
+        roofs.box(x: sd * (cx + 58), y: th, z: cz, width: 84, height: 2, length: tl + 16)
         let towerZ = cz - tl / 2 - 70, towerH = big ? 62.0 : 20.0
-        walls.box(x: cx + 40, y: 0, z: towerZ, width: 9, height: towerH, length: 9)
-        windows.box(x: cx + 40, y: towerH, z: towerZ, width: 17, height: 6, length: 17)
-        roofs.box(x: cx + 40, y: towerH + 6, z: towerZ, width: 20, height: 1.6, length: 20)
+        walls.box(x: sd * (cx + 40), y: 0, z: towerZ, width: 9, height: towerH, length: 9)
+        windows.box(x: sd * (cx + 40), y: towerH, z: towerZ, width: 17, height: 6, length: 17)
+        roofs.box(x: sd * (cx + 40), y: towerH + 6, z: towerZ, width: 20, height: 1.6, length: 20)
         // Hangars further along.
         for i in 0..<4 {
             let z = cz - tl / 2 - 190 - Double(i) * 105
-            walls.box(x: cx + 50, y: 0, z: z, width: 70, height: big ? 24 : 11, length: 80)
-            roofs.box(x: cx + 50, y: big ? 24 : 11, z: z, width: 74, height: 2.5, length: 84)
+            walls.box(x: sd * (cx + 50), y: 0, z: z, width: 70, height: big ? 24 : 11, length: 80)
+            roofs.box(x: sd * (cx + 50), y: big ? 24 : 11, z: z, width: 74, height: 2.5, length: 84)
+        }
+        // Other planes at the gates, noses to the terminal, with covered bridges to the big ones.
+        let names = big ? ["Airbus A320neo", "Boeing 737 MAX 8"] : ["Cessna 172", "Pilatus PC-12"]
+        let models = names.compactMap { name in Plane.all.first { $0.name == name } }
+        for (i, plane) in models.enumerated() {
+            let model = Aircraft3D.node(for: plane)
+            Aircraft3D.setGear(model, plane: plane, amount: 1)
+            let still = model.flattenedClone()
+            let L = plane.lengthM
+            let gate: Double = big ? 75 + Double(i) * 68 : 24 + Double(i) * 20
+            for way in [1.0, -1.0] {
+                let copy = way > 0 ? still : still.clone()
+                let gap = gate * way
+                copy.scale = SCNVector3(Float(L), Float(L), Float(L))
+                copy.position = SCNVector3(Float(sd * (cx + 14 - L / 2)),
+                                           Float(-Aircraft3D.gearContact(for: plane).y * L), Float(cz + gap))
+                copy.eulerAngles.y = Float(-sd * Double.pi / 2)
+                root.addChildNode(copy)
+                if big { walls.box(x: sd * (cx + 12), y: 4, z: cz + gap - 9, width: 24, height: 3, length: 3.4) }
+            }
         }
         root.addChildNode(walls.node(wall))
         root.addChildNode(roofs.node(roof))
@@ -584,7 +614,7 @@ enum FlightWorld {
             let tree = SCNNode(geometry: leaf)
             let k = rng.next(0.6, 1.5)
             let x = i % 3 == 0 ? cx + rng.next(150, 420) : -rng.next(230, 620)
-            tree.position = SCNVector3(Float(x), Float(7 * k), Float(-rng.next(-500, s.length + 500)))
+            tree.position = SCNVector3(Float(sd * x), Float(7 * k), Float(-rng.next(-500, s.length + 500)))
             tree.scale = SCNVector3(Float(k), Float(k), Float(k))
             trees.addChildNode(tree)
         }

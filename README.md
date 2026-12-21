@@ -31,7 +31,7 @@ as a live timer.
   where the plane is. Eight cameras: Auto (picks the best shot), Chase, Gear, Side, Front, Window (from your
   side of the plane), Pilot and Tower. Drag to look round, pinch to zoom, double-tap to reset.
   The ground is Apple's satellite imagery of the real airport and the land you cross, lined up with
-  the real runway. Buildings and taxiways are generic. Without a connection you see painted fields.
+  the real runway. Buildings, parked planes and taxiways are generic. Without a connection you see painted fields.
 - **Working landing gear, flaps and spoilers**: the gear folds up 3 seconds after lift-off and comes
   down about a minute before landing, with gear lights on the flight panel. You can also work the
   gear yourself on the plane turntable before you book.

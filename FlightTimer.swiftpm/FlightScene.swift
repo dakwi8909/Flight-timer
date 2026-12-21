@@ -376,15 +376,17 @@ final class FlightSceneController: NSObject {
             let f = t * t * (3 - 2 * t)                       // pulls away gently, stops gently
             let c = taxiPoint(f, radius: r)
             p.along = Self.lineUp + c.ahead
-            p.across = c.across
-            p.yaw = c.yaw
+            let sd = side(arriving: false)
+            p.across = c.across * sd
+            p.yaw = c.yaw * sd
         case .taxiIn, .arrived:
             let t = s.phase == .arrived ? 1 : s.phaseProgress
             let f = t * t * (3 - 2 * t)
             let c = taxiPoint(1 - f, radius: r)               // the same curve, driven the other way
             p.along = Self.touchdown + rollKm * 1000 + (r - c.ahead)
-            p.across = c.across
-            p.yaw = -c.yaw
+            let sd = side(arriving: true)
+            p.across = c.across * sd
+            p.yaw = -c.yaw * sd
             p.arriving = true
         case .landing:
             p.along = Self.touchdown - toTouchdown
@@ -421,6 +423,16 @@ final class FlightSceneController: NSObject {
         return p
     }
 
+    /// The side of the runway the real airport is on: 1 = right, -1 = left.
+    private func side(arriving: Bool) -> Double {
+        let path = model.path
+        let start = arriving ? path.arrivalThreshold : path.departureThreshold
+        let heading = (arriving ? path.arrivalHeading : path.departureHeading) * Double.pi / 180
+        let middle = Geo.toLocal((arriving ? model.destination : model.origin).coordinate, around: start)
+        let right: Double = middle.x * cos(heading) - middle.y * sin(heading)
+        return right < -0.05 ? -1 : 1
+    }
+
     private func useAirport(_ p: Place) {
         let plane = model.plane
         let path = model.path
@@ -441,7 +453,8 @@ final class FlightSceneController: NSObject {
         let width: Double = size == .large ? 45 : (plane.seats > 60 ? 40 : 24)
         let spec = RunwaySpec(length: max(known, needed), width: width, ident: ident,
                               otherIdent: RunwaySpec.opposite(of: ident),
-                              taxiwayAt: p.arriving ? rollOut : Self.lineUp, turnRadius: r)
+                              taxiwayAt: p.arriving ? rollOut : Self.lineUp, turnRadius: r,
+                              side: side(arriving: p.arriving))
         let node = FlightWorld.makeAirport(spec, arrival: p.arriving)
         world.addChildNode(node)
         airport = node
@@ -718,10 +731,11 @@ final class FlightSceneController: NSObject {
             snapNext = true
             let postAlong = p.arriving ? Self.touchdown + 250 : 1_100.0
             let eye: SCNVector3
+            let post = Float(-130 * side(arriving: p.arriving))         // across from the terminal
             if let airport {
-                eye = airport.convertPosition(SCNVector3(-130, 7, Float(-postAlong)), to: nil)
+                eye = airport.convertPosition(SCNVector3(post, 7, Float(-postAlong)), to: nil)
             } else {
-                eye = SCNVector3(Float((-130 - p.across) / L), Float((7 - p.height) / L), Float((p.along - postAlong) / L))
+                eye = SCNVector3(Float((Double(post) - p.across) / L), Float((7 - p.height) / L), Float((p.along - postAlong) / L))
             }
             camera.position = eye
             let target = SCNVector3(0, 0.08, 0)
