@@ -12,6 +12,17 @@ as a live timer.
   nozzles; spinning propellers; landing gear that retracts after takeoff; flashing navigation
   lights. On the map it pitches up on takeoff, banks in turns and casts a shadow that moves away
   as it climbs. It also follows the map's tilt.
+- **Focus flights**: tap **Book flight** to get a boarding pass with your name, flight
+  number, gate and seat (pick your own seat on a seat map), then tap **Board**. While you fly,
+  a focus screen shows the countdown, arrival time and phase. You hear a cabin sound that
+  follows the flight (engines spool up on takeoff, quieter in cruise) and crew announcements
+  for boarding, takeoff, descent and arrival. Leaving the app counts as an interruption and
+  sends a "please return to your seat" reminder. You can end a flight early.
+- **App blocking**: choose apps and websites to block during a flight (Screen Time). See the
+  note under *Running it*.
+- **Logbook**: every flight is saved, with total focus time, flights, distance, a daily streak,
+  a chart of the week and passport stamps for each city you've reached. You get an arrival
+  summary when you land.
 - **Timer suggestions**: pick a time (say 25 or 30 minutes) and the app suggests destinations from
   your departure airport, with the current plane, whose real gate-to-gate time matches.
 - **Map styles**: satellite (default), flat map, or 3D map.
@@ -48,6 +59,14 @@ Requires iOS/iPadOS 17 or later. No API key is needed — MapKit is built in.
 - **Mac with Xcode 15+**: open `FlightTimer.swiftpm`, choose an iPhone simulator or your
   device, and press Run.
 
+### App blocking
+
+Blocking other apps uses Apple's Screen Time API (Family Controls). Apple only grants this to
+apps built with the **Family Controls** capability, which Swift Playgrounds can't add. In
+Playgrounds the app still works: leaving it during a flight is counted as an interruption. To
+turn on real blocking, open the package in Xcode, add the Family Controls capability
+to the app target, and run it on a device.
+
 ## Files
 
 | File | What it does |
@@ -60,6 +79,12 @@ Requires iOS/iPadOS 17 or later. No API key is needed — MapKit is built in.
 | `Data.swift` | Airport loading and search, and the plane list |
 | `Aircraft3D.swift` | 3D aircraft models, the live 3D plane on the map, and plane pictures |
 | `TimerSuggestions.swift` | Suggests destinations whose flight time matches a chosen timer |
+| `Booking.swift` | Booking and logbook entry data, settings keys |
+| `BoardingPass.swift` | Boarding pass and seat map |
+| `FocusSession.swift` | Focus flight session, the in-flight focus screen and settings |
+| `CabinAudio.swift` | Generated cabin sound, chimes and spoken crew announcements |
+| `AppBlocker.swift` | Screen Time app blocking |
+| `Logbook.swift` | Saved flights, stats, streak and the arrival summary |
 | `AircraftView.swift` | Top-down 2D drawing of each aircraft (used for the shadow) |
 | `Resources/airports.tsv` | Every large, medium and small airport with its runways (built by `tools/build_airports.py`) |
 

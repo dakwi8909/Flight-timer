@@ -2,6 +2,7 @@ import SwiftUI
 import MapKit
 import Combine
 
+@MainActor
 struct ContentView: View {
     @State private var model = FlightModel()
     @State private var airports = AirportStore()
@@ -11,6 +12,15 @@ struct ContentView: View {
     @State private var followPlane = false
     @State private var mapPitch: Double = 0
     @State private var mapLook: MapLook = .satellite
+    // Focus flights.
+    @State private var session = FocusSession()
+    @State private var logbook = Logbook()
+    @State private var blocker = AppBlocker()
+    @State private var bookingDraft: Booking?
+    @State private var showLogbook = false
+    @State private var showSettings = false
+    @AppStorage(SettingsKey.passengerName) private var passengerName = ""
+    @Environment(\.scenePhase) private var scenePhase
 
     enum MapLook: String, CaseIterable, Identifiable {
         case satellite = "Satellite"
@@ -48,8 +58,29 @@ struct ContentView: View {
             .overlay(alignment: .top) { landedBanner }
             .onReceive(ticker) { now in
                 model.tick(now)
+                session.tick(model: model, altitudeFraction: altitudeFraction, logbook: logbook, blocker: blocker)
                 if followPlane { centerOnPlane() }
             }
+            .onChange(of: scenePhase) { _, phase in
+                switch phase {
+                case .background: session.appLeft()
+                case .active: session.appReturned()
+                default: break
+                }
+            }
+            .sheet(item: $bookingDraft) { draft in
+                BoardingPassSheet(booking: draft, plane: model.plane) { booked in
+                    bookingDraft = nil
+                    session.board(booked, model: model, blocker: blocker)
+                }
+            }
+            .sheet(item: $session.summary, onDismiss: { model.resetFlight() }) { entry in
+                ArrivalSummaryView(entry: entry, logbook: logbook) {
+                    session.summary = nil
+                }
+            }
+            .sheet(isPresented: $showLogbook) { LogbookView(logbook: logbook) }
+            .sheet(isPresented: $showSettings) { FocusSettingsSheet(blocker: blocker) }
             .onChange(of: model.origin) { fitRoute() }
             .onChange(of: model.destination) { fitRoute() }
             .onChange(of: model.isRunning) { _, running in
@@ -70,15 +101,38 @@ struct ContentView: View {
         if useSidebar {
             map.safeAreaInset(edge: .leading, spacing: 0) {
                 ScrollView {
-                    ControlPanel(model: model, airports: airports, isSidebar: true)
-                        .padding(.vertical, 10)
+                    if session.isFlying {
+                        FocusHUD(session: session, model: model, blocker: blocker, isSidebar: true, onEnd: endFlightEarly)
+                            .padding(.vertical, 10)
+                    } else {
+                        ControlPanel(model: model, airports: airports, isSidebar: true, onBook: bookFlight)
+                            .padding(.vertical, 10)
+                    }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(width: horizontalSizeClass == .regular ? 400 : 360)
             }
         } else {
-            map.safeAreaInset(edge: .bottom) { ControlPanel(model: model, airports: airports) }
+            map.safeAreaInset(edge: .bottom) {
+                if session.isFlying {
+                    FocusHUD(session: session, model: model, blocker: blocker, onEnd: endFlightEarly)
+                } else {
+                    ControlPanel(model: model, airports: airports, onBook: bookFlight)
+                }
+            }
         }
+    }
+
+    // MARK: Focus flights
+
+    private func bookFlight() {
+        guard model.isValidRoute else { return }
+        bookingDraft = Booking.draft(origin: model.origin, destination: model.destination, plane: model.plane,
+                                     plannedSeconds: model.flightSeconds, passengerName: passengerName)
+    }
+
+    private func endFlightEarly() {
+        session.endEarly(model: model, logbook: logbook, blocker: blocker)
     }
 
     // MARK: Map
@@ -167,6 +221,22 @@ struct ContentView: View {
             }
             Divider().frame(width: 44)
             Button {
+                showLogbook = true
+            } label: {
+                Image(systemName: "book.closed")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Logbook")
+            Divider().frame(width: 44)
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Settings")
+            Divider().frame(width: 44)
+            Button {
                 followPlane.toggle()
                 if followPlane { centerOnPlane() } else { fitRoute() }
             } label: {
@@ -182,7 +252,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var landedBanner: some View {
-        if model.hasLanded {
+        if model.hasLanded && !session.isFlying && session.summary == nil {
             Label("Arrived at the gate in \(model.destination.place) (\(model.destination.code))",
                   systemImage: "airplane.arrival")
                 .font(.headline)
@@ -216,6 +286,8 @@ struct ControlPanel: View {
     @Bindable var model: FlightModel
     let airports: AirportStore
     var isSidebar = false
+    /// Opens the boarding pass for the chosen route and plane.
+    var onBook: () -> Void = {}
 
     @State private var choosing: Choosing?
     @State private var showSuggestions = false
@@ -471,27 +543,16 @@ struct ControlPanel: View {
     // MARK: Controls
 
     private var controls: some View {
-        HStack(spacing: 12) {
-            Button {
-                if model.isRunning { model.pause() } else { model.start() }
-            } label: {
-                Label(model.isRunning ? "Pause" : (model.elapsed > 0 && !model.hasLanded ? "Resume" : "Start flight"),
-                      systemImage: model.isRunning ? "pause.fill" : "airplane.departure")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(model.plane.tint)
-            .disabled(!model.isValidRoute)
-
-            Button {
-                model.resetFlight()
-            } label: {
-                Label("Reset", systemImage: "arrow.counterclockwise")
-            }
-            .buttonStyle(.bordered)
-            .disabled(model.elapsed == 0 && !model.hasLanded)
+        Button {
+            onBook()
+        } label: {
+            Label("Book flight", systemImage: "ticket")
+                .frame(maxWidth: .infinity)
         }
+        .buttonStyle(.borderedProminent)
+        .tint(model.plane.tint)
         .controlSize(.large)
+        .disabled(!model.isValidRoute)
     }
 }
 
