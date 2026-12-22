@@ -182,7 +182,16 @@ struct ContentView: View {
         // The starting airports get their runways once the full list is in.
         model.refreshAirports(from: airports)
         guard !session.isFlying else { return }
-        if session.resumeSavedFlight(model: model, airports: airports, blocker: blocker) { return }
+        if session.resumeSavedFlight(model: model, airports: airports, logbook: logbook, blocker: blocker) {
+            // Anything opened while the list was loading would change the route under the flight.
+            choosing = nil
+            showSuggestions = false
+            showLogbook = false
+            showSettings = false
+            // Already landed? Then straight to the arrival, without opening the 3D view.
+            session.tick(model: model, altitudeFraction: altitudeFraction, logbook: logbook, blocker: blocker)
+            return
+        }
         if let origin = airports.airport(ident: from), let destination = airports.airport(ident: to),
            origin != destination {
             model.origin = origin

@@ -746,7 +746,7 @@ final class FlightSceneController: NSObject {
             let postAlong = p.arriving ? Self.touchdown + 250 : 1_100.0
             let eye: SCNVector3
             let post = Float(-130 * side(arriving: p.arriving))         // across from the terminal
-            if let airport {
+            if let airport, airport.parent != nil {
                 eye = airport.convertPosition(SCNVector3(post, 7, Float(-postAlong)), to: nil)
             } else {
                 eye = SCNVector3(Float((Double(post) - p.across) / L), Float((7 - p.height) / L), Float((p.along - postAlong) / L))

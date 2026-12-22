@@ -20,7 +20,10 @@ final class AppBlocker {
     var selection: FamilyActivitySelection {
         didSet { saveSelection() }
     }
-    private(set) var isShielding = false
+    /// Remembered between launches, because the block itself outlives the app.
+    private(set) var isShielding = UserDefaults.standard.bool(forKey: "appsShielded") {
+        didSet { UserDefaults.standard.set(isShielding, forKey: "appsShielded") }
+    }
 
     /// Created on first use only, so nothing touches ManagedSettings unless access was approved.
     @ObservationIgnored private lazy var store = ManagedSettingsStore()

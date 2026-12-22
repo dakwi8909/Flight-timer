@@ -71,10 +71,16 @@ final class FocusSession {
     /// Picks up a flight that was in the air when the app closed. If it has landed since, the
     /// next tick writes it in the logbook and shows the arrival. Needs the full airport list.
     /// Returns false when there is nothing to pick up.
-    func resumeSavedFlight(model: FlightModel, airports: AirportStore, blocker: AppBlocker) -> Bool {
-        guard booking == nil, !airports.loadFailed,
-              let data = UserDefaults.standard.data(forKey: Self.savedFlightKey) else { return false }
+    func resumeSavedFlight(model: FlightModel, airports: AirportStore, logbook: Logbook,
+                           blocker: AppBlocker) -> Bool {
+        guard booking == nil else { return false }
+        guard let data = UserDefaults.standard.data(forKey: Self.savedFlightKey) else {
+            blocker.stopBlocking()          // nothing in the air, so nothing should be blocked
+            return false
+        }
+        guard !airports.loadFailed else { return false }
         guard let saved = try? JSONDecoder().decode(SavedFlight.self, from: data),
+              !logbook.entries.contains(where: { $0.booking.id == saved.booking.id }),
               let origin = airports.airport(ident: saved.booking.originIdent),
               let destination = airports.airport(ident: saved.booking.destinationIdent),
               let plane = Plane.all.first(where: { $0.name == saved.booking.planeName }),
