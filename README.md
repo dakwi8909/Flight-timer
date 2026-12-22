@@ -20,6 +20,7 @@ as a live timer.
   doing and the phase. The cabin sound follows the flight (engines spool up on takeoff, quieter in
   cruise), with a soft seatbelt chime and no voices. Leaving the app counts as an interruption and
   sends a "please return to your seat" reminder. You can end a flight early.
+  If iOS closes the app in the background, the flight carries on where it should be when you reopen it.
 - **App blocking**: choose apps and websites to block during a flight (Screen Time). See the
   note under *Running it*.
 - **Logbook**: every flight is saved, with total focus time, flights, distance, a daily streak,

@@ -371,10 +371,10 @@ private struct BoardingPassCard: View {
                     .onChanged { value in
                         guard canCut else { return }
                         let p = min(max((value.location.x - inset) / width, 0), 1)
-                        // Cut forward only, following the finger from where the cut is.
-                        if p > cutProgress, p - cutProgress < 0.35 {
-                            cutProgress = p
-                        }
+                        // Cut forward only, and only by a finger that began at the left end.
+                        // However fast it moves, the cut keeps up with it.
+                        let start = (value.startLocation.x - inset) / width
+                        if start < 0.35, p > cutProgress { cutProgress = p }
                         if cutProgress > 0.97 { onCut() }
                     }
                     .onEnded { _ in
