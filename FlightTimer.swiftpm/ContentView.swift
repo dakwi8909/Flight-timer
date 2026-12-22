@@ -182,6 +182,7 @@ struct ContentView: View {
         // The starting airports get their runways once the full list is in.
         model.refreshAirports(from: airports)
         guard !session.isFlying else { return }
+        if session.resumeSavedFlight(model: model, airports: airports, blocker: blocker) { return }
         if let origin = airports.airport(ident: from), let destination = airports.airport(ident: to),
            origin != destination {
             model.origin = origin
@@ -192,7 +193,7 @@ struct ContentView: View {
     private func routeChanged() {
         lastOrigin = model.origin.ident
         lastDestination = model.destination.ident
-        fitRoute()
+        if !session.isFlying { fitRoute() }          // a resumed flight sets the route itself
     }
 
     private func flightStarted() {

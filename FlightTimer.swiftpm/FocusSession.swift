@@ -36,13 +36,64 @@ final class FocusSession {
         distractions = 0
         summary = nil
         model.start()
+        saveFlight()
+        startCabin(booking, blocker: blocker)
+    }
 
+    /// Sound, app blocking and the screen lock, for a new flight or a resumed one.
+    private func startCabin(_ booking: Booking, blocker: AppBlocker) {
         let audio = CabinAudio.shared
         audio.soundOn = setting(SettingsKey.cabinSound)
         audio.beginFlight(booking)
 
         if setting(SettingsKey.blockApps) { blocker.startBlocking() }
         UIApplication.shared.isIdleTimerDisabled = setting(SettingsKey.keepScreenAwake)
+    }
+
+    // MARK: Surviving a closed app
+
+    /// The flight in progress, so it isn't lost when iOS closes the app in the background.
+    private struct SavedFlight: Codable {
+        var booking: Booking
+        var startedAt: Date
+        var distractions: Int
+    }
+
+    private static let savedFlightKey = "flightInProgress"
+
+    private func saveFlight() {
+        guard let booking, let startedAt else { return }
+        let flight = SavedFlight(booking: booking, startedAt: startedAt, distractions: distractions)
+        guard let data = try? JSONEncoder().encode(flight) else { return }
+        UserDefaults.standard.set(data, forKey: Self.savedFlightKey)
+    }
+
+    /// Picks up a flight that was in the air when the app closed. If it has landed since, the
+    /// next tick writes it in the logbook and shows the arrival. Needs the full airport list.
+    /// Returns false when there is nothing to pick up.
+    func resumeSavedFlight(model: FlightModel, airports: AirportStore, blocker: AppBlocker) -> Bool {
+        guard booking == nil, !airports.loadFailed,
+              let data = UserDefaults.standard.data(forKey: Self.savedFlightKey) else { return false }
+        guard let saved = try? JSONDecoder().decode(SavedFlight.self, from: data),
+              let origin = airports.airport(ident: saved.booking.originIdent),
+              let destination = airports.airport(ident: saved.booking.destinationIdent),
+              let plane = Plane.all.first(where: { $0.name == saved.booking.planeName }),
+              origin != destination else {
+            UserDefaults.standard.removeObject(forKey: Self.savedFlightKey)
+            blocker.stopBlocking()
+            return false
+        }
+        model.plane = plane
+        model.origin = origin
+        model.destination = destination
+        booking = saved.booking
+        startedAt = saved.startedAt
+        distractions = saved.distractions
+        summary = nil
+        let flown = Date().timeIntervalSince(saved.startedAt)
+        model.resume(at: flown)
+        if flown < model.flightSeconds { startCabin(saved.booking, blocker: blocker) }
+        return true
     }
 
     /// Call often (every frame is fine): keeps the cabin sound in step and spots the arrival.
@@ -71,9 +122,13 @@ final class FocusSession {
     private func finish(model: FlightModel, completed: Bool, logbook: Logbook, blocker: AppBlocker) {
         guard let booking else { return }
         let flown = completed ? model.flightSeconds : model.elapsed
-        let entry = LogEntry(booking: booking, startedAt: startedAt ?? booking.departure, endedAt: Date(),
+        let start = startedAt ?? booking.departure
+        // The app may only be opened again long after the landing.
+        let end = completed ? min(Date(), start.addingTimeInterval(flown)) : Date()
+        let entry = LogEntry(booking: booking, startedAt: start, endedAt: end,
                              flownSeconds: flown, completed: completed, distractions: distractions)
         logbook.record(entry)
+        UserDefaults.standard.removeObject(forKey: Self.savedFlightKey)
         CabinAudio.shared.endFlight()
         blocker.stopBlocking()
         UIApplication.shared.isIdleTimerDisabled = false
@@ -89,6 +144,7 @@ final class FocusSession {
         guard let booking, leftAt == nil else { return }
         leftAt = Date()
         distractions += 1
+        saveFlight()
         scheduleReminder(booking)
     }
 

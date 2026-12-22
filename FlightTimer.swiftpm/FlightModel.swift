@@ -219,6 +219,14 @@ final class FlightModel {
         rescheduleNotification()
     }
 
+    /// Carries on with a flight that began earlier, after the app was closed.
+    func resume(at seconds: Double) {
+        guard isValidRoute else { return }
+        hasLanded = false
+        elapsed = min(flightSeconds, max(0, seconds))
+        start()
+    }
+
     func pause() {
         tick()
         isRunning = false
