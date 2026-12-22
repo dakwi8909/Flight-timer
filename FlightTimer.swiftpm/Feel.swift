@@ -118,8 +118,9 @@ final class Feel {
         // Paper pops at slightly different pitches, so a run of them never sounds mechanical.
         for pitch in [1.0, 1.12, 0.94, 1.06] {
             if let pop = Self.makeBuffer(format, seconds: 0.07, sample: { t, noise in
-                let snap = noise * exp(-t / 0.006) * 0.55
-                let body = sin(2 * Double.pi * 210 * pitch * t) * exp(-t / 0.016) * 0.6
+                let snap: Double = noise * exp(-t / 0.006) * 0.55
+                let angle: Double = 1319.47 * pitch * t            // 210 Hz
+                let body: Double = sin(angle) * exp(-t / 0.016) * 0.6
                 return snap + body
             }) { pops.append(pop) }
         }
@@ -132,7 +133,9 @@ final class Feel {
             let body = sin(phase) * exp(-t / 0.09)
             // The overtone keeps it audible on small speakers.
             let overtone = sin(phase * 2) * exp(-t / 0.05) * 0.35
-            return attack * (body + overtone) * 0.75 + noise * exp(-t / 0.004) * 0.2
+            let tap: Double = noise * exp(-t / 0.004) * 0.2
+            let drum: Double = attack * (body + overtone) * 0.75
+            return drum + tap
         }
         // Tearing paper: crackling noise that swells and dies away.
         rip = Self.makeBuffer(format, seconds: 0.3) { t, noise in

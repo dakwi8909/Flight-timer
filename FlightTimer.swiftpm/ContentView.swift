@@ -286,7 +286,7 @@ struct ContentView: View {
     private var homeHeader: some View {
         HStack(alignment: .top, spacing: 12) {
             HomeTitle(model: model, activity: FocusActivity(rawValue: activityID), step: step,
-                      isCompact: isLandscapePhone || isShort)
+                      isCompact: isLandscapePhone || (isNarrow && isShort))
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 0) {
                 roundButton("book.closed.fill", "Logbook") { showLogbook = true }
@@ -828,7 +828,7 @@ private struct HomeTitle: View {
     }
 
     private var detail: String {
-        if step == .task { return "Your logbook adds up the time for each" }
+        if step == .task { return "Your logbook keeps the total" }
         guard model.isValidRoute else { return "Pick two different airports" }
         let time = Date.now.addingTimeInterval(model.flightSeconds).formatted(date: .omitted, time: .shortened)
         let landing = "in \(model.destination.place) at \(time)"
@@ -981,7 +981,7 @@ struct BookingDock: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 50)
-        .glassSurface(Capsule(), tint: Color.black.opacity(0.5))
+        .glassSurface(Capsule(), tint: Color.black.opacity(0.68))
     }
 
     /// The bar under each tab shows progress: amber for this step, white once it's answered.
@@ -1020,7 +1020,6 @@ struct BookingDock: View {
                 }
             }
         }
-        .frame(maxWidth: 420)
         .padding(.vertical, 2)
     }
 
