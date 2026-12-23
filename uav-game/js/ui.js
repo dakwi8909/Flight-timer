@@ -154,6 +154,10 @@ function drawUnits(dt) {
   const top = mode === 'top', u0 = G.dead ? null : lockTarget() || null; signs.length = far.length = 0; boss.hp = boss.max = boss.n = 0; inView = null;
   if ((squadT -= dt) < 0) { squadT = .25; regroup(); }
   if (u0 !== lock.u) { lock.u = u0; lock.t = 0; lock.rung = false; } else lock.t += dt;
+  if (!top && !G.dead && seeker.u && seeker.t < 1 && G.mis >= 1) { // the missile's seeker closing in
+    const u = seeker.u, p = look(u.x, u.y + 1.8, u.z), s = u.r * p.k + 8 + 26 * (1 - seeker.t);
+    if (p.front) { cx.beginPath(); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { cx.moveTo(p.x + i * s, p.y + j * (s - 8)); cx.lineTo(p.x + i * s, p.y + j * s); cx.lineTo(p.x + i * (s - 8), p.y + j * s); } cx.globalAlpha = .35 + .5 * seeker.t; inked(2, '#fff'); cx.globalAlpha = 1; }
+  }
   if (u0 && !lock.rung && lock.t > .16) { lock.rung = true; if (!KIND[u0.k].man && missileArm.count() > 0) snd.lock(); } // not while sweeping past
   for (const u of units) {
     const k = KIND[u.k]; if (k.boss) { boss.hp += Math.max(0, u.hp); boss.max += u.max; boss.n++; boss.name = k.name; }
@@ -330,7 +334,7 @@ function hud(dt) {
   const sam = samInbound() && inbound.m, flares = flareArm && flareArm.count() > 0; hide('warn', !sam);
   if (sam) { // from where, how far, and what helps, until it is known
     const b = wrap(bear(inbound.m.p.x, inbound.m.p.z) + H), way = top ? '' : Math.abs(b) < .6 ? ' ahead' : Math.abs(b) > 2.3 ? ' behind' : b > 0 ? ' right' : ' left';
-    text('warn', top && inbound.d < 85 ? 'Turn hard' : `Missile${way}, ${Math.round(inbound.d / 20) * 20} m` + (!flares ? '. No flares' : learnt.fl ? '' : `. ${touch ? 'Tap ' + flareArm.name : flareArm.label + ' for flares'}`));
+    text('warn', (top ? inbound.d < 85 : samTime() < .8) ? 'Turn hard' : `Missile${way}, ${Math.round(inbound.d / 20) * 20} m` + (!flares ? '. No flares' : learnt.fl ? '' : `. ${touch ? 'Tap ' + flareArm.name : flareArm.label + ' for flares'}`));
   }
   for (const w of arms) {
     const n = w.a.count(); text(w.id + '-n', '' + n); flag(w.id, 'empty', n < 1); fill(w.id + '-u', w.a.load());
