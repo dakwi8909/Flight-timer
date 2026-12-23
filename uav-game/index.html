@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Kestrel drone strike</title>
-<meta name="claude:search" content="A 3D flight combat game. You fly an armed drone or jet low over farmland, seen from behind or from the cockpit, and destroy tanks, trucks and infantry with a cannon, guided missiles, rockets and bombs. Has missions, an endless mode with upgrades, four aircraft and a thermal camera. Plays with mouse and keyboard or touch. Also: jet game, air combat, ground attack, flight shooter.">
+<meta name="claude:search" content="A 3D flight combat game. It has two modes: flight, seen from behind the aircraft or from the cockpit, and top down, seen from above. You fly an armed drone or jet low over farmland and destroy tanks, trucks and infantry with a cannon, guided missiles, rockets and bombs. Has missions, an endless mode with upgrades, four aircraft and a thermal camera. Plays with mouse and keyboard or touch. Also: jet game, air combat, ground attack, flight shooter.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <style>
 @font-face{font-family:"Saira Condensed";font-weight:500;font-display:swap;src:url(fonts/saira-500.woff2) format("woff2")}
@@ -15,7 +15,7 @@ html,body{height:100%;margin:0;overflow:hidden;background:#8a7a45;color:var(--pa
 #stage,#over{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #stage canvas{display:block;touch-action:none}
 #over{pointer-events:none}
-.play #stage{cursor:none}#wave{white-space:pre-line}#menu{background:rgb(38 38 27/.35)}.wide{width:min(100%,1080px)}.wide h2:not(:first-child){margin-top:26px}#missions{grid-template-columns:repeat(4,minmax(0,1fr))}#planes{grid-template-columns:repeat(4,minmax(0,1fr))}.picks button[aria-pressed=true]{background:var(--pa);color:var(--dk)}.picks small{margin-top:auto;color:var(--mid)}#arm-gun{display:none}.touch #arm-gun{display:block;background:var(--red);color:#fff}
+.play #stage{cursor:none}#wave{white-space:pre-line}#menu{background:rgb(38 38 27/.35)}.wide{width:min(100%,1080px)}.wide h2:not(:first-child){margin-top:26px}.top #bView{display:none}#modes{grid-template-columns:1fr 1fr;margin-bottom:26px}#missions{grid-template-columns:repeat(4,minmax(0,1fr))}#planes{grid-template-columns:repeat(4,minmax(0,1fr))}.picks button[aria-pressed=true]{background:var(--pa);color:var(--dk)}.picks small{margin-top:auto;color:var(--mid)}#arm-gun{display:none}.touch #arm-gun{display:block;background:var(--red);color:#fff}
 button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:3px solid var(--pa);outline-offset:3px}
 [hidden]{display:none!important}
@@ -96,8 +96,8 @@ h2{font-size:clamp(34px,6vw,50px);line-height:1.02;margin:0 0 8px;font-weight:70
  <div id="stick" hidden><i></i></div>
 </div>
 <section class="panel" id="title"><header><h1>Kestrel</h1><p>Tanks and infantry are coming over the hills. Get in the air and stop them.</p></header>
- <footer><button class="go" id="bStart">Fly</button><dl id="help"></dl></footer></section>
-<section class="panel" id="menu" hidden><div class="card wide"><h2>Choose a mission</h2><div id="missions" class="picks"></div><h2>Aircraft</h2><div id="planes" class="picks"></div></div></section>
+ <footer><div class="row"><button class="go" id="bStart">Flight</button><button class="alt" id="bTop">Top down</button></div><dl id="help"></dl></footer></section>
+<section class="panel" id="menu" hidden><div class="card wide"><div id="modes" class="picks"><button data-mode="flight"><b>Flight</b><span>Fly from behind the aircraft or from the cockpit.</span></button><button data-mode="top"><b>Top down</b><span>See the battlefield from above. Move and aim separately.</span></button></div><h2>Choose a mission</h2><div id="missions" class="picks"></div><h2>Aircraft</h2><div id="planes" class="picks"></div></div></section>
 <section class="panel" id="ups" hidden><div class="card"><h2 id="upH"></h2><p id="upP"></p><div id="picks" class="picks"></div></div></section>
 <section class="panel" id="pause" hidden><div class="card"><h2>Paused</h2><p>The drone is holding its orbit.</p><div class="row"><button class="go" id="bResume">Resume</button><button class="alt" id="bQuit">End mission</button></div></div></section>
 <section class="panel" id="end" hidden><div class="card"><h2 id="endH"></h2><p id="endP"></p><div id="stats"></div><div class="row"><button class="go" id="bAgain">Fly again</button><button class="alt" id="bMenu">Missions</button></div></div></section>

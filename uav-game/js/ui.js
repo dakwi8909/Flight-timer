@@ -37,8 +37,8 @@ function overlay(dt) {
   for (const p of pops) { const [x, y, front] = scr(p.x, p.y, p.z), yy = y - 20 - p.t * 30; if (!front) continue; cx.globalAlpha = Math.min(1, (1.1 - p.t) * 3); cx.font = `700 ${p.big ? 24 : 17}px "Saira Condensed",sans-serif`; cx.lineWidth = 4; cx.strokeStyle = DARK; cx.strokeText(p.text, x, yy); cx.fillStyle = '#fff'; cx.fillText(p.text, x, yy); }
   cx.globalAlpha = 1; if (G.dead) return;
   if (G.bomb > 0) { const [x, y, front] = scr(bombPoint.x, bombPoint.y, bombPoint.z); if (front) { line.c = CREAM; line([x - 13, y, x, y - 7, x + 13, y, x, y + 7, x - 13, y]); } } // where a bomb would land
-  { const [x, y] = scr(D.p.x + D.f.x * 500, D.p.y + D.f.y * 500, D.p.z + D.f.z * 500), r = 15 + G.heat * 8; line.c = G.jam ? WARN : gunMark ? '#ffd9a0' : '#fff'; for (const [c, w] of [[DARK, 5], [line.c, 2.4]]) { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.stroke(); } line([x - r - 9, y, x - r, y], [x + r, y, x + r + 9, y], [x, y - .5, x, y + .5]); }
-  if (!touch && mouse.on) { cx.fillStyle = CREAM; cx.beginPath(); cx.arc(mouse.x, mouse.y, 4, 0, 7); cx.fill(); }
+  { const [x, y] = mode === 'top' ? scr(aim.x, aim.y, aim.z) : scr(D.p.x + D.f.x * 500, D.p.y + D.f.y * 500, D.p.z + D.f.z * 500), r = 15 + G.heat * 8; line.c = G.jam ? WARN : gunMark ? '#ffd9a0' : '#fff'; for (const [c, w] of [[DARK, 5], [line.c, 2.4]]) { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.stroke(); } line([x - r - 9, y, x - r, y], [x + r, y, x + r + 9, y], [x, y - .5, x, y + .5]); }
+  if (!touch && mouse.on && mode !== 'top') { cx.fillStyle = CREAM; cx.beginPath(); cx.arc(mouse.x, mouse.y, 4, 0, 7); cx.fill(); }
 }
 function minimap() {
   const X = x => (x + HALF) / HALF * 96, Z = z => (z + HALF) / HALF * 96, m = mp; m.clearRect(0, 0, 192, 192);
@@ -70,11 +70,12 @@ function stepUi(dt) {
 /* ---------- menus ---------- */
 function show() {
   for (const p of ['title', 'menu', 'ups', 'pause', 'end']) $(p).hidden = state !== p;
-  document.body.classList.toggle('play', state === 'play' || state === 'pause' || state === 'ups'); if (state !== 'play') $('warn').hidden = true; if (state === 'menu') lists(); letGo();
+  document.body.classList.toggle('top', mode === 'top'); document.body.classList.toggle('play', state === 'play' || state === 'pause' || state === 'ups'); if (state !== 'play') $('warn').hidden = true; if (state === 'menu') lists(); letGo();
 }
 function lists() {
+  for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   const done = store.get('done', []);
-  $('missions').innerHTML = MISSIONS.map(m => `<button data-m="${m.id}"><b>${m.name}</b><span>${m.text}</span><small>${done.includes(m.id) ? 'Completed. ' : ''}${store.get('best.' + m.id, 0) ? 'Best ' + num(store.get('best.' + m.id, 0)) : ''}</small></button>`).join('');
+  $('missions').innerHTML = MISSIONS.map(m => `<button data-m="${m.id}"><b>${m.name}</b><span>${m.text}</span><small>${done.includes(m.id) ? 'Completed. ' : ''}${store.get(bestKey(m.id), 0) ? 'Best ' + num(store.get(bestKey(m.id), 0)) : ''}</small></button>`).join('');
   $('planes').innerHTML = PLANES.map(p => `<button data-p="${p.id}" aria-pressed="${p === plane}"><b>${p.name}</b><span>${p.type}. ${p.text}</span></button>`).join('');
 }
 $('missions').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { snd.init(); snd.click(); begin(b.dataset.m); } });
@@ -91,12 +92,15 @@ function showEnd({ won, why, record, best }) {
 }
 function sound() { snd.mute(snd.on); $('bSound').classList.toggle('off', !snd.on); }
 $('bSound').classList.toggle('off', !snd.on);
-$('bStart').onclick = () => { snd.init(); state = 'menu'; show(); }; $('bAgain').onclick = () => begin(mission.id); $('bMenu').onclick = () => toMenu();
+const enter = m => { snd.init(); setMode(m); help(); state = 'menu'; show(); }; $('bStart').onclick = () => enter('flight'); $('bTop').onclick = () => enter('top');
+$('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { snd.click(); setMode(b.dataset.mode); help(); lists(); } }); $('bAgain').onclick = () => begin(mission.id); $('bMenu').onclick = () => toMenu();
 $('bResume').onclick = () => { snd.init(); pause(false); }; $('bPause').onclick = () => pause(true); $('bSound').onclick = sound; $('bView').onclick = () => setView(view === 'chase' ? 'cockpit' : 'chase');
 $('bQuit').onclick = () => { pause(false); finish(false, 'Mission ended'); };
 function help() {
   document.body.classList.toggle('touch', touch);
-  $('help').innerHTML = (touch ? [['Left thumb', 'steer'], ['Right thumb', 'weapons'], ['Eye button', 'cockpit view'], ['Airfield', 'repair and rearm']]
+  $('help').innerHTML = (mode === 'top' ? touch ? [['Left thumb', 'move'], ['Right thumb', 'weapons'], ['Cannon', 'aims by itself'], ['Airfield', 'repair and rearm']]
+    : [['W A S D', 'move'], ['Mouse', 'aim, hold to fire'], ...ARMS.map(a => [a.label, a.name.toLowerCase()]), ['T', 'thermal camera'], ['Airfield', 'repair and rearm']]
+    : touch ? [['Left thumb', 'steer'], ['Right thumb', 'weapons'], ['Eye button', 'cockpit view'], ['Airfield', 'repair and rearm']]
     : [['Mouse', 'steer, hold to fire'], ['W and S', 'faster, slower'], ...ARMS.map(a => [a.label, a.name.toLowerCase()]), ['C', 'cockpit view'], ['T', 'thermal camera'], ['Airfield', 'repair and rearm']]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 }
 
@@ -104,7 +108,10 @@ function help() {
 const stage = $('stage'), keys = {}, mouse = { x: 0, y: 0, on: false }, stick = { id: null, ox: 0, oy: 0 }; let gunPtr = null;
 const curve = v => Math.sign(v) * Math.max(0, Math.abs(v) - .06) / .94;
 function steer() { // keys win over the mouse; the mouse steers by how far it is from the middle of the screen
-  if (stick.id !== null || state !== 'play') return; const k = (...c) => c.some(c => keys[c]) ? 1 : 0, kx = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), ky = k('ArrowUp') - k('ArrowDown'), m = Math.min(W, HH) * .42;
+  if (stick.id !== null) { input.px = null; return; } if (state !== 'play') return; const k = (...c) => c.some(c => keys[c]) ? 1 : 0, kx = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), ky = k('ArrowUp') - k('ArrowDown'), m = Math.min(W, HH) * .42;
+  if (mode === 'top') { // keys or stick move, the pointer aims
+    input.x = kx; input.y = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'); input.thr = 0; input.px = !touch && mouse.on ? mouse.x : null; input.py = mouse.y; return;
+  }
   const on = !touch && mouse.on; input.x = kx || (on ? curve(clamp((mouse.x - W / 2) / m, -1, 1)) : 0); input.y = ky || (on ? curve(clamp((HH / 2 - mouse.y) / m, -1, 1)) : 0); input.thr = k('KeyW', 'ShiftLeft') - k('KeyS', 'ControlLeft');
 }
 function moveStick(e) { const r = 52, dx = e.clientX - stick.ox, dy = e.clientY - stick.oy, l = Math.max(r, Math.hypot(dx, dy)); input.x = curve(dx / l); input.y = -curve(dy / l); $('stick').firstElementChild.style.transform = `translate(${dx / l * r}px,${dy / l * r}px)`; }
@@ -126,7 +133,7 @@ addEventListener('keydown', e => {
   if (c === 'KeyM') { if (!e.repeat) sound(); return; }
   if (state !== 'play') return;
   if (/^(Arrow|Space)/.test(c)) e.preventDefault(); keys[c] = true; if (e.repeat) return;
-  if (c === 'KeyT') setIR(!heat.value); if (c === 'KeyC') setView(view === 'chase' ? 'cockpit' : 'chase'); const a = ARMS.find(a => a.key === c); if (a) useArm(a);
+  if (c === 'KeyT') setIR(!heat.value); if (c === 'KeyC' && mode !== 'top') setView(view === 'chase' ? 'cockpit' : 'chase'); const a = ARMS.find(a => a.key === c); if (a) useArm(a);
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 const away = () => { for (const k in keys) keys[k] = false; gunPtr = null; pause(true); };

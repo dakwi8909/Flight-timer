@@ -14,12 +14,22 @@ function place() { // attitude angles to everything other files read
 function putAircraft(x, y, z, h) { // start of a mission, or a new aircraft after a loss
   D.p.set(x, y, z); D.h = h; D.pitch = D.bank = D.turn = rise = 0; D.sp = plane.speed; place(); D.v.copy(D.f).multiplyScalar(D.sp); craft.visible = true; snap = true;
 }
+const TOPALT = 75;                                                    // height above the ground in the mode seen from above
+function stepTop(dt) { // moves where the stick points and holds its height; the cannon aims on its own
+  const l = Math.max(1, Math.hypot(input.x, input.y)), e = ease(3.2, dt), sp = plane.speed * 1.05; let gx = input.x / l * sp, gz = -input.y / l * sp;
+  if (Math.abs(D.p.x) > HALF * .9 && gx * D.p.x > 0) gx = 0; if (Math.abs(D.p.z) > HALF * .9 && gz * D.p.z > 0) gz = 0;
+  D.v.x += (gx - D.v.x) * e; D.v.z += (gz - D.v.z) * e; D.v.y = (groundY(D.p.x + D.v.x * .5, D.p.z + D.v.z * .5) + TOPALT - D.p.y) * 1.6; D.sp = Math.hypot(D.v.x, D.v.z);
+  const face = input.fire ? Math.atan2(aim.x - D.p.x, aim.z - D.p.z) : D.sp > 6 ? Math.atan2(D.v.x, D.v.z) : D.h, d = clamp(wrap(face - D.h) * 5, -4, 4); D.turn = lerp(D.turn, d, ease(8, dt));
+  D.h = wrap(D.h + D.turn * dt); D.pitch = lerp(D.pitch, 0, ease(5, dt)); D.bank = lerp(D.bank, clamp(-D.turn * .3, -.7, .7), ease(6, dt)); D.p.addScaledVector(D.v, dt); place();
+  craft.visible = !(G.safe > 0 && time * 8 % 1 > .6); if (G.hull < G.hullMax * .35) trail(D.p, 'smoke', dt);
+}
 function stepFlight(dt) {
   if (G.dead) { // shot down: tumble into the ground, main.js launches the next one
     if (!craft.visible) return;
     D.v.y -= GRAV * dt; D.p.addScaledVector(D.v, dt); D.pitch = lerp(D.pitch, -.9, ease(1, dt)); D.bank += dt * 4; D.h += dt; place(); trail(D.p, 'smoke', dt);
     if (D.alt < 1) { blast(D.p, 16); scorch(D.p.x, D.p.z, 9); craft.visible = false; } return;
   }
+  if (mode === 'top' && state === 'play') return stepTop(dt);
   const auto = state !== 'play', P = plane; let ix = auto ? -.3 : input.x, iy = auto ? clamp((95 - D.alt) / 50, -.5, .5) : input.y; const thr = auto ? 0 : input.thr;
   if (Math.max(Math.abs(D.p.x), Math.abs(D.p.z)) > HALF) ix = clamp(-2 * wrap(Math.atan2(-D.p.x, -D.p.z) - D.h), -1, 1); // the edge of the field: turn home
   const goal = P.speed * (thr > 0 ? lerp(1, P.boost, thr) : lerp(1, P.brake, -thr));

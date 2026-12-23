@@ -33,7 +33,7 @@ function droneDown(why) {
 function relaunch() { if (G.lives <= 0) return finish(false, 'All aircraft lost'); G.dead = 0; G.safe = 3; rearm(); putAircraft(0, 85, 560, Math.PI); }
 function finish(won, why) {
   if (state !== 'play') return;
-  state = 'end'; input.fire = false; setIR(false); const key = 'best.' + mission.id, best = store.get(key, 0), record = G.score > best; if (record) store.set(key, G.score);
+  state = 'end'; input.fire = false; setIR(false); const key = bestKey(mission.id), best = store.get(key, 0), record = G.score > best; if (record) store.set(key, G.score);
   if (won) { const done = store.get('done', []); if (!done.includes(mission.id)) store.set('done', [...done, mission.id]); snd.good(); } else snd.bad();
   showEnd({ won, why, record, best }); show();
 }
