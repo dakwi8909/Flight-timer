@@ -35,6 +35,7 @@ function overlay(dt) {
   for (const m of missiles) if (m.side === 'foe') { const [x, y, front] = scr(m.p.x, m.p.y, m.p.z); if (!front) continue; cx.strokeStyle = m.decoy ? CREAM : WARN; cx.lineWidth = 3; cx.beginPath(); cx.arc(x, y, 15, 0, 7); cx.stroke(); }
   pops = pops.filter(p => (p.t += dt) < 1.1);
   for (const p of pops) { const [x, y, front] = scr(p.x, p.y, p.z), yy = y - 20 - p.t * 30; if (!front) continue; cx.globalAlpha = Math.min(1, (1.1 - p.t) * 3); cx.font = `700 ${p.big ? 24 : 17}px "Saira Condensed",sans-serif`; cx.lineWidth = 4; cx.strokeStyle = DARK; cx.strokeText(p.text, x, yy); cx.fillStyle = '#fff'; cx.fillText(p.text, x, yy); }
+  { const t = (time - seen.hurt) / .4; if (t < 1 && t >= 0) { cx.globalAlpha = (1 - t) * .75; cx.strokeStyle = WARN; cx.lineWidth = 26; cx.strokeRect(0, 0, W, HH); } } // hit: a red edge
   cx.globalAlpha = 1; if (G.dead) return;
   if (mode === 'top') return drawSight(cx);
   if (G.bomb > 0) { const [x, y, front] = scr(bombPoint.x, bombPoint.y, bombPoint.z); if (front) { line.c = CREAM; line([x - 13, y, x, y - 7, x + 13, y, x, y + 7, x - 13, y]); } } // where a bomb would land

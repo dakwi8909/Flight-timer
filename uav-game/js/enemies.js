@@ -101,7 +101,7 @@ function stepEnemies(dt) {
     if (fight) {
       const toMe = Math.atan2(D.p.x - u.x, D.p.z - u.z) - u.yaw;
       if (u.k === 'man' && dd < 260 && u.cd < 0 && u.stun <= 0) { u.cd = ++u.burst % 4 ? .16 : R(1.6, 3); shootAt(at(1.4, .8), 15, 210, 2, 'mg'); snd.rifle(loud(u)); }
-      if (u.k === 'sam' && dd < 480 && u.cd < 0 && u.stun <= 0) { u.cd = R(10, 15); const p = at(2.2, .5); launchSam(p); for (let i = 0; i < 6; i++) dust(p.x, p.z); }
+      if (u.k === 'sam' && dd < (mode === 'top' ? 260 : 480) && u.cd < 0 && u.stun <= 0) { u.cd = R(10, 15); const p = at(2.2, .5); launchSam(p); for (let i = 0; i < 6; i++) dust(p.x, p.z); }
       if ((u.k === 'tank' || u.k === 'truck' || u.k === 'boss') && dd < 300 && u.cd2 < 0) {
         u.cd2 = ++u.burst % 6 ? .12 : R(2, 3.4); shootAt(at(1.7, .5), 14, 230, u.k === 'boss' ? 4 : 2.5, 'mg'); snd.rifle(loud(u));
         if (u.k === 'boss' && u.burst % 12 === 0) launchSam(at(2.4, 0));

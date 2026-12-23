@@ -68,7 +68,24 @@ function popFlares() {
   return true;
 }
 function launchSam(p, opt = {}) { missiles.push({ side: 'foe', p: p.clone(), v: V(0, 40, 0), life: 9, sp: 40, dmg: 30, ...opt }); snd.whoosh(loud(p)); } // an enemy fires a homing missile at the player
-const samInbound = () => ready() && missiles.some(m => m.side === 'foe' && !m.decoy);
+const samInbound = () => ready() && missiles.some(m => m.side === 'foe' && !m.decoy && !m.lost);
+// An enemy rocket in the mode seen from above. It flies to where the aircraft will be, brakes in tight turns and hits whoever ignores it.
+// Flares draw it away. A sharp turn at the last moment makes it overshoot: then it has lost the aircraft and burns out.
+const HUNT = { fast: 138, acc: 80, turn: 2.7, late: 1, reach: 7, close: 62 }; // speed, how fast it gets there, radians per second far away and close by, how near counts as a hit, what close by means
+function hunt(m, dt) { // returns true when the rocket is gone
+  const free = m.lost || G.dead && !m.decoy, d = w1.copy(m.decoy ? m.decoy.p : D.p).sub(m.p), l = d.length();
+  if (!free) {
+    if (!m.decoy) d.addScaledVector(D.v, Math.min(1.1, l / m.sp)); d.normalize(); const v = m.v.normalize(), c = clamp(v.dot(d), -1, 1), off = Math.acos(c), most = (l < HUNT.close && !m.decoy ? HUNT.late : HUNT.turn) * dt;
+    m.sp = Math.min(HUNT.fast * lerp(.5, 1, clamp(c * 1.4, 0, 1)), m.sp + HUNT.acc * dt); if (off > .001) v.lerp(d, Math.min(1, most / off)).normalize(); v.multiplyScalar(m.sp);
+    // the nearest the two come during this step
+    const rx = m.v.x - (m.decoy ? 0 : D.v.x), ry = m.v.y - (m.decoy ? 0 : D.v.y), rz = m.v.z - (m.decoy ? 0 : D.v.z), to = m.decoy ? m.decoy.p : D.p, gx = to.x - m.p.x, gy = to.y - m.p.y, gz = to.z - m.p.z, t = clamp((gx * rx + gy * ry + gz * rz) / (rx * rx + ry * ry + rz * rz + 1e-6), 0, dt);
+    const near = Math.hypot(gx - rx * t, gy - ry * t, gz - rz * t);
+    if (near < HUNT.reach) { m.p.copy(to); blast(m.p, m.decoy ? 6 : 9); if (!m.decoy) hitDrone(m.dmg, w2.copy(m.p).sub(m.v)); return true; }
+    if (!m.decoy && (m.best = Math.min(m.best ?? 1e9, near)) < HUNT.close && near > m.best + 4) { m.lost = true; m.life = Math.min(m.life, .7); }
+  }
+  m.p.addScaledVector(m.v, dt); trail(m.p, 'sam', dt); if (m.life > 0 && m.p.y > groundY(m.p.x, m.p.z) + .5) return false;
+  blast(m.p, 6); return true;
+}
 
 /* ---------- every frame ---------- */
 function stepWeapons(dt) {
@@ -86,7 +103,7 @@ function stepWeapons(dt) {
   }
   for (const s of shots) if (s.kind === 'rocket') trail(s.p, 'missile', dt);
   for (let i = missiles.length; i--;) {
-    const m = missiles[i], foe = m.side === 'foe'; m.life -= dt; let end = m.life <= 0;
+    const m = missiles[i], foe = m.side === 'foe'; m.life -= dt; let end = m.life <= 0; if (foe && mode === 'top') { if (hunt(m, dt)) missiles.splice(i, 1); continue; }
     if (m.t && m.t.on) m.aim.set(m.t.x, m.t.y + 2, m.t.z);
     const to = foe ? (m.decoy ? m.decoy.p : G.dead ? null : D.p) : m.aim; m.sp = Math.min(foe ? 158 : 260, m.sp + dt * (foe ? 70 : 190));
     if (to) { const d = w1.copy(to).sub(m.p), l = d.length(); d.setLength(m.sp); m.v.lerp(d, ease(foe ? 1.5 : 5, dt)).setLength(m.sp); if (l < Math.max(4, m.sp * dt)) end = true; }
