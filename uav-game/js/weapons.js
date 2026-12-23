@@ -74,7 +74,8 @@ const samInbound = () => ready() && missiles.some(m => m.side === 'foe' && !m.de
 const HUNT = { fast: 138, acc: 80, turn: 2.7, late: 1, reach: 7, close: 62 }; // speed, how fast it gets there, radians per second far away and close by, how near counts as a hit, what close by means
 function hunt(m, dt) { // returns true when the rocket is gone
   const free = m.lost || G.dead && !m.decoy, d = w1.copy(m.decoy ? m.decoy.p : D.p).sub(m.p), l = d.length();
-  if (!free) {
+  if (!free && !m.decoy && D.rolling > .2 && l < 110) { m.lost = true; m.life = Math.min(m.life, .7); } // a dash at the right moment shakes it off
+  else if (!free) {
     if (!m.decoy) d.addScaledVector(D.v, Math.min(1.1, l / m.sp)); d.normalize(); const v = m.v.normalize(), c = clamp(v.dot(d), -1, 1), off = Math.acos(c), most = (l < HUNT.close && !m.decoy ? HUNT.late : HUNT.turn) * dt;
     m.sp = Math.min(HUNT.fast * lerp(.5, 1, clamp(c * 1.4, 0, 1)), m.sp + HUNT.acc * dt); if (off > .001) v.lerp(d, Math.min(1, most / off)).normalize(); v.multiplyScalar(m.sp);
     // the nearest the two come during this step
@@ -106,10 +107,10 @@ function stepWeapons(dt) {
     const m = missiles[i], foe = m.side === 'foe'; m.life -= dt; let end = m.life <= 0; if (foe && mode === 'top') { if (hunt(m, dt)) missiles.splice(i, 1); continue; }
     if (m.t && m.t.on) m.aim.set(m.t.x, m.t.y + 2, m.t.z);
     const to = foe ? (m.decoy ? m.decoy.p : G.dead ? null : D.p) : m.aim; m.sp = Math.min(foe ? 158 : 260, m.sp + dt * (foe ? 70 : 190));
-    if (to) { const d = w1.copy(to).sub(m.p), l = d.length(); d.setLength(m.sp); m.v.lerp(d, ease(foe ? 1.5 : 5, dt)).setLength(m.sp); if (l < Math.max(4, m.sp * dt)) end = true; }
+    if (to) { const d = w1.copy(to).sub(m.p), l = d.length(); d.setLength(m.sp); m.v.lerp(d, ease(foe ? (D.rolling && l < 130 ? .1 : 1.5) : 5, dt)).setLength(m.sp); if (l < Math.max(4, m.sp * dt)) end = true; }
     m.p.addScaledVector(m.v, dt); if (m.p.y < groundY(m.p.x, m.p.z) + .5) end = true;
     trail(m.p, foe ? 'sam' : 'missile', dt);
-    if (end) { if (foe) { blast(m.p, 7); if (!m.decoy && m.p.distanceTo(D.p) < 12) hitDrone(m.dmg, m.p); } else { if (m.t) m.t.inb--; explode(m.p, 13, 150); } missiles.splice(i, 1); }
+    if (end) { if (foe) { blast(m.p, 7); jolt(m.p, 7); if (!m.decoy && m.p.distanceTo(D.p) < 12) hitDrone(m.dmg, m.p); } else { if (m.t) m.t.inb--; explode(m.p, 13, 150); } missiles.splice(i, 1); }
   }
   if (samInbound()) snd.alarm();
   for (let i = bombs.length; i--;) {

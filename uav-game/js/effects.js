@@ -43,7 +43,7 @@ function drawTracers() {
   for (const s of shots) {
     if (k >= MAXT) break;
     o3.position.copy(s.p); o3.up.set(0, 1, .01); o3.lookAt(tv.copy(s.p).add(s.v));
-    const w = s.kind === 'shell' ? .7 : .34; o3.scale.set(w, w, s.kind === 'gun' ? 13 : 7); o3.updateMatrix();
+    const w = (s.kind === 'shell' ? .7 : .34) * clamp(cam.position.distanceTo(s.p) / 70, .06, 1); o3.scale.set(w, w, s.dud ? 3 : s.kind === 'gun' ? 13 : 7); o3.updateMatrix();
     tracers.setMatrixAt(k, o3.matrix); tracers.setColorAt(k++, tc.set(s.side === 'foe' ? 0xff3a1c : 0xfff2b0));
   }
   tracers.count = k; tracers.instanceMatrix.needsUpdate = tracers.instanceColor.needsUpdate = true;
@@ -61,7 +61,7 @@ function blast(p, r) {
     const g = rings[ringI = (ringI + 1) % 6]; g.position.set(p.x, gy + .8, p.z); g.t = 0; g.r = r * 1.35; g.visible = true;
   }
   const near = clamp(1 - D.p.distanceTo(tv.set(p.x, y, p.z)) / 420, 0, 1);
-  addShake(r * .05 * near * near); snd.boom(r, .2 + near * .8, p);
+  addShake(r * .05 * near * near, p); snd.boom(r, .2 + near * .8, p);
 }
 // A gun fires at p along heading yaw. size: .5 rifle, 1 cannon, 2 tank gun. yaw is a heading.
 function muzzle(p, yaw, size = 1) {

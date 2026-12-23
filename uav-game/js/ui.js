@@ -509,7 +509,7 @@ function steer(dt = .033) { // puts everything the player holds together, once p
   trigger(); if (!top && !byMouse && input.fire) [x, y] = settle(x, y);
   rollT -= dt; input.x = clamp(x, -1, 1); input.y = clamp(y, -1, 1); input.ax = ax; input.ay = ay;
   input.thr = top ? 0 : pad.used && pad.thr ? pad.thr : Math.max(key('KeyW', 'ShiftLeft', 'ShiftRight'), +has('fast')) - Math.max(key('KeyS'), +has('slow'));
-  input.roll = top ? 0 : rollT > 0 ? rollSide : key('KeyE') - key('KeyQ');
+  input.roll = rollT > 0 ? rollSide : key('KeyE') - key('KeyQ');
   const point = top && !touch && !pad.used && mouse.known; input.px = point ? mouse.x : null; input.py = point ? mouse.y : null;
 }
 // Thumbs and keys are coarse. While the cannon fires, the nose settles on a target it already almost points at; any clear wish of the player wins.
