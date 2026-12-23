@@ -36,9 +36,10 @@ function overlay(dt) {
   pops = pops.filter(p => (p.t += dt) < 1.1);
   for (const p of pops) { const [x, y, front] = scr(p.x, p.y, p.z), yy = y - 20 - p.t * 30; if (!front) continue; cx.globalAlpha = Math.min(1, (1.1 - p.t) * 3); cx.font = `700 ${p.big ? 24 : 17}px "Saira Condensed",sans-serif`; cx.lineWidth = 4; cx.strokeStyle = DARK; cx.strokeText(p.text, x, yy); cx.fillStyle = '#fff'; cx.fillText(p.text, x, yy); }
   cx.globalAlpha = 1; if (G.dead) return;
+  if (mode === 'top') return drawSight(cx);
   if (G.bomb > 0) { const [x, y, front] = scr(bombPoint.x, bombPoint.y, bombPoint.z); if (front) { line.c = CREAM; line([x - 13, y, x, y - 7, x + 13, y, x, y + 7, x - 13, y]); } } // where a bomb would land
-  { const [x, y] = mode === 'top' ? scr(aim.x, aim.y, aim.z) : scr(D.p.x + D.f.x * 500, D.p.y + D.f.y * 500, D.p.z + D.f.z * 500), r = 15 + G.heat * 8; line.c = G.jam ? WARN : gunMark ? '#ffd9a0' : '#fff'; for (const [c, w] of [[DARK, 5], [line.c, 2.4]]) { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.stroke(); } line([x - r - 9, y, x - r, y], [x + r, y, x + r + 9, y], [x, y - .5, x, y + .5]); }
-  if (!touch && mouse.on && mode !== 'top') { cx.fillStyle = CREAM; cx.beginPath(); cx.arc(mouse.x, mouse.y, 4, 0, 7); cx.fill(); }
+  { const [x, y] = scr(D.p.x + D.f.x * 500, D.p.y + D.f.y * 500, D.p.z + D.f.z * 500), r = 15 + G.heat * 8; line.c = G.jam ? WARN : gunMark ? '#ffd9a0' : '#fff'; for (const [c, w] of [[DARK, 5], [line.c, 2.4]]) { cx.strokeStyle = c; cx.lineWidth = w; cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.stroke(); } line([x - r - 9, y, x - r, y], [x + r, y, x + r + 9, y], [x, y - .5, x, y + .5]); }
+  if (!touch && mouse.on) { cx.fillStyle = CREAM; cx.beginPath(); cx.arc(mouse.x, mouse.y, 4, 0, 7); cx.fill(); }
 }
 function minimap() {
   const X = x => (x + HALF) / HALF * 96, Z = z => (z + HALF) / HALF * 96, m = mp; m.clearRect(0, 0, 192, 192);
@@ -98,33 +99,43 @@ $('bResume').onclick = () => { snd.init(); pause(false); }; $('bPause').onclick 
 $('bQuit').onclick = () => { pause(false); finish(false, 'Mission ended'); };
 function help() {
   document.body.classList.toggle('touch', touch);
-  $('help').innerHTML = (mode === 'top' ? touch ? [['Left thumb', 'move'], ['Right thumb', 'weapons'], ['Cannon', 'aims by itself'], ['Airfield', 'repair and rearm']]
+  $('help').innerHTML = (mode === 'top' ? touch ? [['Left thumb', 'move'], ['Cannon', 'hold to fire, drag to aim'], ['Tap an enemy', 'mark it as target'], ['Airfield', 'repair and rearm']]
     : [['W A S D', 'move'], ['Mouse', 'aim, hold to fire'], ...ARMS.map(a => [a.label, a.name.toLowerCase()]), ['T', 'thermal camera'], ['Airfield', 'repair and rearm']]
     : touch ? [['Left thumb', 'steer'], ['Right thumb', 'weapons'], ['Eye button', 'cockpit view'], ['Airfield', 'repair and rearm']]
     : [['Mouse', 'steer, hold to fire'], ['W and S', 'faster, slower'], ...ARMS.map(a => [a.label, a.name.toLowerCase()]), ['C', 'cockpit view'], ['T', 'thermal camera'], ['Airfield', 'repair and rearm']]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
 }
 
 /* ---------- input ---------- */
-const stage = $('stage'), keys = {}, mouse = { x: 0, y: 0, on: false }, stick = { id: null, ox: 0, oy: 0 }; let gunPtr = null;
+const stage = $('stage'), keys = {}, mouse = { x: 0, y: 0, on: false }, stick = { id: null, ox: 0, oy: 0, t: 0, far: 0 }, hand = { id: null, ox: 0, oy: 0, t: 0, far: 0, on: false }; let gunPtr = null;
 const curve = v => Math.sign(v) * Math.max(0, Math.abs(v) - .06) / .94;
 function steer() { // keys win over the mouse; the mouse steers by how far it is from the middle of the screen
-  if (stick.id !== null) { input.px = null; return; } if (state !== 'play') return; const k = (...c) => c.some(c => keys[c]) ? 1 : 0, kx = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), ky = k('ArrowUp') - k('ArrowDown'), m = Math.min(W, HH) * .42;
+  if (hand.id !== null && !hand.on && performance.now() - hand.t > 180) fireHand();
+  if (stick.id !== null || hand.id !== null || gunPtr !== null) { input.px = null; if (stick.id !== null || touch) return; } if (state !== 'play') return; const k = (...c) => c.some(c => keys[c]) ? 1 : 0, kx = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), ky = k('ArrowUp') - k('ArrowDown'), m = Math.min(W, HH) * .42;
   if (mode === 'top') { // keys or stick move, the pointer aims
     input.x = kx; input.y = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'); input.thr = 0; input.px = !touch && mouse.on ? mouse.x : null; input.py = mouse.y; return;
   }
   const on = !touch && mouse.on; input.x = kx || (on ? curve(clamp((mouse.x - W / 2) / m, -1, 1)) : 0); input.y = ky || (on ? curve(clamp((HH / 2 - mouse.y) / m, -1, 1)) : 0); input.thr = k('KeyW', 'ShiftLeft') - k('KeyS', 'ControlLeft');
 }
 function moveStick(e) { const r = 52, dx = e.clientX - stick.ox, dy = e.clientY - stick.oy, l = Math.max(r, Math.hypot(dx, dy)); input.x = curve(dx / l); input.y = -curve(dy / l); $('stick').firstElementChild.style.transform = `translate(${dx / l * r}px,${dy / l * r}px)`; }
-function letGo() { if (stick.id !== null) { stick.id = null; input.x = input.y = 0; $('stick').hidden = true; } if (state !== 'play') { gunPtr = null; input.fire = false; } }
+// The right thumb when seen from above: it holds the cannon button or rests anywhere on the free right half. Holding fires, dragging aims by hand, a short tap marks an enemy.
+function fireHand() { hand.on = input.fire = true; }
+function moveHand(e) {
+  const dx = e.clientX - hand.ox, dy = e.clientY - hand.oy, l = Math.hypot(dx, dy), r = 56; hand.far = Math.max(hand.far, l); if (!hand.on && l > 12) fireHand();
+  const k = l > 13 ? Math.min(1, l / r) / l : 0; input.ax = dx * k; input.ay = -dy * k; const s = $('aimpad'); s.hidden = !k; s.style.left = hand.ox + 'px'; s.style.top = hand.oy + 'px'; s.firstElementChild.style.transform = `translate(${dx * k * r}px,${dy * k * r}px)`;
+}
+function dropHand() { hand.id = null; hand.on = false; input.ax = input.ay = 0; input.fire = false; $('aimpad').hidden = true; }
+const tapped = p => performance.now() - p.t < 220 && p.far < 12;
+function letGo() { if (stick.id !== null) { stick.id = null; input.x = input.y = 0; $('stick').hidden = true; } if (state !== 'play') { gunPtr = null; input.fire = false; dropHand(); } }
 stage.addEventListener('pointerdown', e => {
   const t = e.pointerType !== 'mouse'; if (t !== touch) { touch = t; help(); }
   if (state !== 'play') return; e.preventDefault(); try { stage.setPointerCapture(e.pointerId); } catch { }
   if (!touch) { if (e.button === 2) useArm(ARMS[0]); else if (e.button === 0) input.fire = true; return; }
-  if (stick.id === null && e.clientX < W * .5) { Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY }); const s = $('stick'); s.hidden = false; s.style.left = e.clientX + 'px'; s.style.top = e.clientY + 'px'; moveStick(e); }
+  if (stick.id === null && e.clientX < W * .5) { Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, t: performance.now(), far: 0 }); const s = $('stick'); s.hidden = false; s.style.left = e.clientX + 'px'; s.style.top = e.clientY + 'px'; moveStick(e); }
+  else if (mode === 'top' && hand.id === null && e.clientX >= W * .5) Object.assign(hand, { id: e.pointerId, ox: e.clientX, oy: e.clientY, t: performance.now(), far: 0, on: false });
 });
-$('arm-gun').addEventListener('pointerdown', e => { e.preventDefault(); if (state !== 'play') return; gunPtr = e.pointerId; input.fire = true; });
-addEventListener('pointermove', e => { if (e.pointerId === stick.id) moveStick(e); else if (e.pointerType === 'mouse') { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; } });
-const lift = e => { if (e.pointerId === stick.id) letGo(); else if (e.pointerId === gunPtr) { gunPtr = null; input.fire = false; } else if (!touch && (e.button === 0 || e.type === 'pointercancel')) input.fire = false; };
+$('arm-gun').addEventListener('pointerdown', e => { e.preventDefault(); if (state !== 'play') return; if (mode === 'top') { if (hand.id === null) { Object.assign(hand, { id: e.pointerId, ox: e.clientX, oy: e.clientY, t: 0, far: 99 }); fireHand(); } } else { gunPtr = e.pointerId; input.fire = true; } });
+addEventListener('pointermove', e => { if (e.pointerId === stick.id) { stick.far = Math.max(stick.far, Math.hypot(e.clientX - stick.ox, e.clientY - stick.oy)); moveStick(e); } else if (e.pointerId === hand.id) moveHand(e); else if (e.pointerType === 'mouse') { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; } });
+const lift = e => { if (e.pointerId === stick.id) { if (mode === 'top' && e.type === 'pointerup' && tapped(stick)) tapMark(e.clientX, e.clientY); letGo(); } else if (e.pointerId === hand.id) { const tap = !hand.on && e.type === 'pointerup' && tapped(hand); dropHand(); if (tap) tapMark(e.clientX, e.clientY); } else if (e.pointerId === gunPtr) { gunPtr = null; input.fire = false; } else if (!touch && (e.button === 0 || e.type === 'pointercancel')) input.fire = false; };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => {

@@ -36,27 +36,14 @@ function ahead(reach, cone, men) {
   }
   return best;
 }
-// Seen from above: the unit nearest a point on the ground, weighing vehicles above people.
-function nearest(p, reach, men) { let best = null, b = reach; for (const u of units) { if (u.veil > 0) continue; const d = dist(u, p) - u.r + (KIND[u.k].man ? men : 0) + u.inb * 12; if (d < b) { b = d; best = u; } } return best; }
-const lockTarget = () => mode === 'top' ? nearest(aim, input.px === null ? 90 : 45, 10) : ahead(LOCKR, .42, .1);                       // what a missile would go for
+const lockTarget = () => mode === 'top' ? (sight.lock && sight.lock.on ? sight.lock : null) : ahead(LOCKR, .42, .1); // what a missile would go for. aim.js decides in the mode seen from above
 function lead(u, speed, out) { const t = w2.set(u.x, u.y, u.z).sub(D.p).length() / speed; return out.set(u.x + Math.sin(u.yaw) * u.v * t, u.y + (KIND[u.k].man ? 1.6 : 2), u.z + Math.cos(u.yaw) * u.v * t); }
 let gunMark = null;                                                   // the unit the cannon is helped toward
 const bombPoint = V();                                                // where a bomb dropped now would land
-const ray = new T.Raycaster(), rayP = new T.Vector2();
-function topAim() {
-  if (input.px === null) { // thumbs: pick a target around the aircraft, a little ahead of it
-    w3.set(D.p.x + D.v.x * .5, 0, D.p.z + D.v.z * .5); gunMark = nearest(w3, 170, 14);
-    if (gunMark) aim.set(gunMark.x, gunMark.y + 1, gunMark.z); else { aim.set(D.p.x + Math.sin(D.h) * 60, 0, D.p.z + Math.cos(D.h) * 60); aim.y = groundY(aim.x, aim.z); }
-  } else { // the ground under the pointer
-    ray.setFromCamera(rayP.set(input.px / W * 2 - 1, 1 - input.py / HH * 2), cam); const o = ray.ray.origin, d = ray.ray.direction; let y = groundY(D.p.x, D.p.z);
-    for (let i = 0; i < 4; i++) { const t = (y - o.y) / Math.min(-.05, d.y); aim.copy(o).addScaledVector(d, t); y = groundY(aim.x, aim.z); } aim.y = y; gunMark = nearest(aim, 9, 2);
-  }
-}
-function stepAim() {
-  if (mode === 'top' && state === 'play') topAim(); else {
+function stepAim(dt) {
+  if (mode === 'top' && state === 'play') return topAim(dt);
   gunMark = ahead(GUNR, .075, .01);
   aim.copy(D.p); for (let d = 0; d < GUNR; d += 14) { aim.addScaledVector(D.f, 14); if (aim.y < groundY(aim.x, aim.z)) break; }
-  }
   bombPoint.copy(D.p); w3.copy(D.v); for (let i = 0; i < 160 && bombPoint.y > groundY(bombPoint.x, bombPoint.z); i++) { w3.y -= GRAV * .06; bombPoint.addScaledVector(w3, .06); }
 }
 
@@ -71,7 +58,7 @@ function fireRockets() { if (!ready() || G.rock < 1) return false; G.rock--; sal
 const gBomb = merge([[cyl(.55, .55, 2.4), 0x5e6246, [0, 0, 0], [H, 0, 0]], [ball(.55), 0x5e6246, [0, 0, 1.2]], [box(1.7, .1, .7), 0x24241f, [0, 0, -1.3]], [box(.1, 1.7, .7), 0x24241f, [0, 0, -1.3]]]);
 function dropBomb() {
   if (!ready() || G.bomb < 1) return false;
-  G.bomb--; const p = hard(0, -1.4, 0).clone(), m = mesh(gBomb, mCold); m.position.copy(p); scene.add(m); bombs.push({ p, v: D.v.clone(), m }); snd.drop(); return true;
+  G.bomb--; const p = hard(0, -1.4, 0).clone(), m = mesh(gBomb, mCold); m.position.copy(p); scene.add(m); bombs.push(mode === 'top' ? { p, v: throwBomb(p), g: FALL.g, m } : { p, v: D.v.clone(), g: GRAV, m }); snd.drop(); return true;
 }
 function popFlares() {
   if (!ready() || G.fl < 1) return false;
@@ -85,17 +72,17 @@ const samInbound = () => ready() && missiles.some(m => m.side === 'foe' && !m.de
 
 /* ---------- every frame ---------- */
 function stepWeapons(dt) {
-  stepAim();
+  stepAim(dt);
   if (state === 'play') {
     G.home = dist(D.p, BASE) < BASE.r && D.alt < 160; const k = G.home ? 5 : 1; if (G.home && !G.dead) G.hull = Math.min(G.hullMax, G.hull + 14 * dt);
     for (const n of ['mis', 'rock', 'bomb', 'fl']) { if (G[n] >= G[n + 'Max']) G[n + 'T'] = 0; else if ((G[n + 'T'] += dt * k / G[n + 'Rate']) >= 1) { G[n]++; G[n + 'T'] = 0; } }
     G.gunT -= dt; const firing = input.fire && !G.jam && !G.dead;
     if (firing && G.gunT <= 0) {
       G.gunT = .07; G.heat += .02 * G.cool; if (G.heat >= 1) { G.heat = 1; G.jam = true; }
-      const p = hard(R(-.4, .4), -.7, plane.len * .5).clone(), to = gunMark ? lead(gunMark, GUNV, w3) : mode === 'top' ? w3.copy(aim) : w3.copy(D.p).addScaledVector(D.f, GUNR), v = to.clone().sub(p).setLength(GUNV); v.x += R(-3, 3); v.y += R(-3, 3); v.z += R(-3, 3);
+      const p = hard(R(-.4, .4), -.7, plane.len * .5).clone(), to = mode === 'top' ? w3.copy(aim) : gunMark ? lead(gunMark, GUNV, w3) : w3.copy(D.p).addScaledVector(D.f, GUNR), v = to.clone().sub(p).setLength(GUNV); v.x += R(-3, 3); v.y += R(-3, 3); v.z += R(-3, 3);
       addShot({ p, v, life: GUNR / GUNV, dmg: G.gun, side: 'me', kind: 'gun' }); G.fired++; muzzle(p, D.h, 1); snd.gun();
     } else if (!firing) { G.heat = Math.max(0, G.heat - dt * (G.jam ? .5 : .6)); if (G.heat <= .02) G.jam = false; }
-    if (salvo.n && !G.dead && (salvo.t -= dt) <= 0) { salvo.t = .07; salvo.n--; const p = hard((salvo.n % 2 ? 1 : -1) * plane.span * .3, -.8, 1).clone(), v = aim.clone().sub(p).setLength(230); v.x += R(-9, 9); v.y += R(-4, 4); v.z += R(-9, 9); addShot({ p, v, life: 4, dmg: 60, side: 'me', kind: 'rocket' }); snd.whoosh(.6); }
+    if (salvo.n && !G.dead && (salvo.t -= dt) <= 0) { salvo.t = .07; salvo.n--; const p = hard((salvo.n % 2 ? 1 : -1) * plane.span * .3, -.8, 1).clone(), v = (mode === 'top' ? aimFor(230, V()) : aim.clone()).sub(p).setLength(230); v.x += R(-9, 9); v.y += R(-4, 4); v.z += R(-9, 9); addShot({ p, v, life: 4, dmg: 60, side: 'me', kind: 'rocket' }); snd.whoosh(.6); }
   }
   for (const s of shots) if (s.kind === 'rocket') trail(s.p, 'missile', dt);
   for (let i = missiles.length; i--;) {
@@ -109,7 +96,7 @@ function stepWeapons(dt) {
   }
   if (samInbound()) snd.alarm();
   for (let i = bombs.length; i--;) {
-    const b = bombs[i]; b.v.y -= GRAV * dt; b.p.addScaledVector(b.v, dt); b.m.position.copy(b.p); b.m.lookAt(w1.copy(b.p).add(b.v));
+    const b = bombs[i]; b.v.y -= b.g * dt; b.p.addScaledVector(b.v, dt); b.m.position.copy(b.p); b.m.lookAt(w1.copy(b.p).add(b.v));
     if (b.p.y <= groundY(b.p.x, b.p.z) + .5) { scene.remove(b.m); bombs.splice(i, 1); explode(b.p, G.bombR, 330); }
   }
   for (let i = flares.length; i--;) { const f = flares[i]; f.t -= dt; f.v.y -= 9 * dt; f.v.multiplyScalar(Math.exp(-.8 * dt)); f.p.addScaledVector(f.v, dt); trail(f.p, 'flare', dt); if (f.t < 0) flares.splice(i, 1); }

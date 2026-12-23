@@ -116,5 +116,5 @@ const missiles = [];   // guided missiles of both sides, see weapons.js
 const D = { p: V(0, 90, 480), v: V(), f: V(0, 0, -1), u: V(0, 1, 0), r: V(1, 0, 0), q: new T.Quaternion(), h: Math.PI, pitch: 0, bank: 0, turn: 0, sp: 70, alt: 90 };
 const aim = V();       // where the cannon's rounds will land: a point on the ground or straight ahead, written by weapons.js
 // What the player asks for, written by ui.js: x turn right +, y nose up +, thr -1 brake .. 0 cruise .. 1 boost, roll -1..1 evasive roll (0 most of the time), fire the cannon
-const input = { x: 0, y: 0, thr: 0, roll: 0, fire: false, px: null, py: null }; // mode 'top': x east and y north are the wanted direction; px, py the pointer on screen, null = aim by itself
+const input = { x: 0, y: 0, thr: 0, roll: 0, fire: false, px: null, py: null, ax: 0, ay: 0 }; // mode 'top': x east and y north are the wanted direction; px, py the pointer on screen or null; ax east, ay north the aim stick; neither = the cannon aims by itself
 const seen = { hit: -9, kill: -9, hurt: -9, from: V() };       // for the display, in seconds of time: when the player last hit something, killed something, and was hit (and from where)

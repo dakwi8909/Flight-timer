@@ -50,8 +50,8 @@ button:focus-visible{outline:3px solid var(--pa);outline-offset:3px}
 #warn{position:absolute;left:50%;top:25%;transform:translateX(-50%);background:var(--red);color:#fff;font-size:22px;font-weight:700;padding:5px 16px;border-radius:3px;white-space:nowrap}
 #toast{position:absolute;left:50%;top:17%;transform:translateX(-50%);font-size:34px;font-weight:700;line-height:1.05;text-align:center;width:90%;text-shadow:0 2px 8px #222b;opacity:0;transition:opacity .25s}
 #toast.show{opacity:1}#toast.minor{font-size:22px}
-#stick{position:absolute;width:120px;height:120px;margin:-60px;border-radius:50%;border:3px solid rgb(246 236 210/.55);background:rgb(38 38 27/.3)}
-#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--pa)}
+#stick,#aimpad{position:absolute;width:120px;height:120px;margin:-60px;border-radius:50%;border:3px solid rgb(246 236 210/.55);background:rgb(38 38 27/.3)}
+#stick i,#aimpad i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--pa)}
 .panel{position:fixed;inset:0;overflow:auto;padding:max(26px,var(--t)) var(--r) max(22px,var(--b)) var(--l);display:flex;flex-direction:column}
 #title{justify-content:space-between;background:linear-gradient(#26261bd9,#26261b22 45%,#26261b22 52%,#26261bee)}
 h1{font:400 clamp(64px,17vw,190px)/.86 "Saira Stencil One","Saira Condensed",Impact,sans-serif;margin:0;letter-spacing:-.01em}
@@ -93,7 +93,7 @@ h2{font-size:clamp(34px,6vw,50px);line-height:1.02;margin:0 0 8px;font-weight:70
  <div id="toast" role="status"></div><div id="warn" hidden>Missile inbound: flares or turn hard</div>
  <div id="heat"><span id="heatT">Cannon</span><div><i id="heatB"></i></div></div>
  <div id="arms"></div>
- <div id="stick" hidden><i></i></div>
+ <div id="stick" hidden><i></i></div><div id="aimpad" hidden><i></i></div>
 </div>
 <section class="panel" id="title"><header><h1>Kestrel</h1><p>Tanks and infantry are coming over the hills. Get in the air and stop them.</p></header>
  <footer><div class="row"><button class="go" id="bStart">Flight</button><button class="alt" id="bTop">Top down</button></div><dl id="help"></dl></footer></section>
@@ -110,6 +110,7 @@ h2{font-size:clamp(34px,6vw,50px);line-height:1.02;margin:0 0 8px;font-weight:70
 <script src="js/planes.js"></script>
 <script src="js/physics.js"></script>
 <script src="js/weapons.js"></script>
+<script src="js/aim.js"></script>
 <script src="js/enemies.js"></script>
 <script src="js/missions.js"></script>
 <script src="js/ui.js"></script>

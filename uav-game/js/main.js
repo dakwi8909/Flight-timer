@@ -37,7 +37,7 @@ function finish(won, why) {
   if (won) { const done = store.get('done', []); if (!done.includes(mission.id)) store.set('done', [...done, mission.id]); snd.good(); } else snd.bad();
   showEnd({ won, why, record, best }); show();
 }
-function pause(on) { if (on && state === 'play') state = 'pause'; else if (!on && state === 'pause') state = 'play'; else return; Object.assign(input, { x: 0, y: 0, thr: 0, roll: 0, fire: false }); show(); }
+function pause(on) { if (on && state === 'play') state = 'pause'; else if (!on && state === 'pause') state = 'play'; else return; Object.assign(input, { x: 0, y: 0, thr: 0, roll: 0, fire: false, ax: 0, ay: 0 }); show(); }
 function toMenu() { // back to the missions and the hangar, with a quiet battlefield behind
   setMap('farm'); setMood('morning'); G = fresh(); for (const f of resets) f(); setIR(false); state = 'menu'; attract(); putAircraft(roadX(150) + 60, 60, 190, 2.6); show();
 }

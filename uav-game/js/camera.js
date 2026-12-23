@@ -18,7 +18,8 @@ function stepCam(dt) {
     const a = D.h + 2.5 + Math.sin(time * .1) * .5; cam.position.set(D.p.x + Math.sin(a) * plane.len * 2.6, D.p.y + 7, D.p.z + Math.cos(a) * plane.len * 2.6); cam.up.copy(UP); cam.lookAt(c1.copy(D.p).addScaledVector(D.f, 10)); fov = 50;
   } else if (G.dead || state === 'end' && !craft.visible) { cam.up.copy(UP); cam.lookAt(D.p); } // stay put and watch it fall
   else if (top) { // from above, tilted a little toward the north, looking ahead of the aircraft
-    const h = (W < HH ? 285 : 215); c1.set(D.p.x + D.v.x * .35, groundY(D.p.x, D.p.z), D.p.z + D.v.z * .35 - 12); if (snap) camT.copy(c1); else camT.lerp(c1, ease(4, dt));
+    const h = (W < HH ? 285 : 215); c1.set(D.p.x + D.v.x * .35, groundY(D.p.x, D.p.z), D.p.z + D.v.z * .35 - 12); if (sight.how === 'stick') { c1.x += (sight.p.x - D.p.x) * .12; c1.z += (sight.p.z - D.p.z) * .12; } // look a little toward where the thumb aims. Not with a mouse: the ground would slide away under the pointer
+    if (snap) camT.copy(c1); else camT.lerp(c1, ease(4, dt));
     cam.position.set(camT.x, camT.y + h, camT.z + h * .42); cam.up.copy(UP); cam.lookAt(camT); fov = 48;
   }
   else if (inside) { cam.position.fromArray(plane.eye).applyQuaternion(D.q).add(D.p); cam.quaternion.copy(D.q).multiply(about); }
