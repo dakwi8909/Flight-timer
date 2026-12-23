@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Kestrel drone strike</title>
-<meta name="claude:search" content="A top-down 3D arcade shooter. You fly an armed UAV over a low-poly battlefield of straw fields and ruined houses, and stop waves of tanks, trucks and infantry from reaching your base with a cannon, guided missiles, bombs and flares. Has a thermal camera, upgrades between waves and a saved best score. Plays with mouse and keyboard or touch. Also: drone game, gunship shooter.">
+<meta name="claude:search" content="A 3D flight combat game. You fly an armed drone or jet low over farmland, seen from behind or from the cockpit, and destroy tanks, trucks and infantry with a cannon, guided missiles, rockets and bombs. Has missions, an endless mode with upgrades, four aircraft and a thermal camera. Plays with mouse and keyboard or touch. Also: jet game, air combat, ground attack, flight shooter.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <style>
 @font-face{font-family:"Saira Condensed";font-weight:500;font-display:swap;src:url(fonts/saira-500.woff2) format("woff2")}
@@ -15,7 +15,7 @@ html,body{height:100%;margin:0;overflow:hidden;background:#8a7a45;color:var(--pa
 #stage,#over{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #stage canvas{display:block;touch-action:none}
 #over{pointer-events:none}
-.play #stage{cursor:none}
+.play #stage{cursor:none}#wave{white-space:pre-line}#menu{background:rgb(38 38 27/.35)}.wide{width:min(100%,1080px)}.wide h2:not(:first-child){margin-top:26px}#missions{grid-template-columns:repeat(4,minmax(0,1fr))}#planes{grid-template-columns:repeat(4,minmax(0,1fr))}.picks button[aria-pressed=true]{background:var(--pa);color:var(--dk)}.picks small{margin-top:auto;color:var(--mid)}#arm-gun{display:none}.touch #arm-gun{display:block;background:var(--red);color:#fff}
 button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:3px solid var(--pa);outline-offset:3px}
 [hidden]{display:none!important}
@@ -31,7 +31,7 @@ button:focus-visible{outline:3px solid var(--pa);outline-offset:3px}
 #score{font-size:38px;font-weight:700;font-variant-numeric:tabular-nums}
 #combo{color:#fff;background:var(--red);padding:2px 8px;border-radius:3px;display:inline-block;margin-top:4px}
 #right{position:absolute;right:var(--r);top:var(--t);display:flex;gap:8px;align-items:flex-start;pointer-events:auto}
-#map{display:block;width:96px;height:140px;border-radius:4px;background:rgb(38 38 27/.86);pointer-events:none}
+#map{display:block;width:110px;height:110px;border-radius:4px;background:rgb(38 38 27/.86);pointer-events:none}
 #sys{display:grid;gap:6px}
 #sys button{width:44px;height:44px;border-radius:4px;background:rgb(38 38 27/.86);display:grid;place-items:center}
 #sys svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
@@ -65,10 +65,10 @@ dt{color:var(--mid)}dd{margin:0 14px 0 0}
 #ups,#end,#pause{background:rgb(38 38 27/.55)}
 h2{font-size:clamp(34px,6vw,50px);line-height:1.02;margin:0 0 8px;font-weight:700}
 .card>p{margin:0 0 20px;font-size:19px}
-#picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-#picks button{background:#45432f;text-align:left;padding:18px;border-radius:6px;min-height:150px;display:flex;flex-direction:column;justify-content:flex-start}
-#picks button:hover{background:var(--pa);color:var(--dk)}
-#picks b{font-size:25px;line-height:1.05;margin-bottom:8px}
+.picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.picks button{background:#45432f;text-align:left;padding:18px;border-radius:6px;min-height:150px;display:flex;flex-direction:column;justify-content:flex-start}
+.picks button:hover{background:var(--pa);color:var(--dk)}
+.picks b{font-size:25px;line-height:1.05;margin-bottom:8px}
 #stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 24px}
 #stats b{display:block;font-size:clamp(28px,6vw,46px);line-height:1}
 .row{display:flex;gap:12px;flex-wrap:wrap}
@@ -77,36 +77,41 @@ h2{font-size:clamp(34px,6vw,50px);line-height:1.02;margin:0 0 8px;font-weight:70
 #arms{grid-template-columns:repeat(2,76px)}#arms button{height:76px}
 #heat{left:var(--l);margin:0;width:110px}.touch #heat{bottom:auto;top:calc(var(--t) + 104px)}
 #mid{top:calc(var(--t) + 152px)}#score{font-size:32px}#toast{top:32%}#warn{top:42%}
-#map{width:76px;height:111px}#picks{grid-template-columns:1fr}#picks button{min-height:0;padding:13px 16px}
-#stats{grid-template-columns:1fr 1fr}dl{grid-template-columns:auto 1fr;font-size:16px}
+#map{width:84px;height:84px}.picks{grid-template-columns:1fr}.picks button{min-height:0;padding:13px 16px}
+#missions,#planes{grid-template-columns:1fr}#stats{grid-template-columns:1fr 1fr}dl{grid-template-columns:auto 1fr;font-size:16px}
 }
-@media(max-height:480px){h1{font-size:76px}#arms{grid-template-columns:repeat(4,68px)}#arms button{height:68px}#map{width:70px;height:102px}#mid{top:var(--t)}#title header p{margin-top:.3em}footer{margin-top:12px}#picks{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-height:480px){h1{font-size:76px}#arms{grid-template-columns:repeat(4,68px)}#arms button{height:68px}#map{width:74px;height:74px}#mid{top:var(--t)}#title header p{margin-top:.3em}footer{margin-top:12px}.picks{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style></head><body>
 <div id="stage"></div><canvas id="over"></canvas>
 <div id="hud">
- <div id="bars"><p><span>Drone</span><span id="lives"></span></p><div><i id="hull"></i></div><p><span>Base</span><span id="bpct"></span></p><div><i id="base"></i></div></div>
+ <div id="bars"><p><span>Drone</span><span id="lives"></span></p><div><i id="hull"></i></div><p><span>Trench line</span><span id="bpct"></span></p><div><i id="base"></i></div><p><span id="speed"></span><span id="alt"></span></p></div>
  <div id="mid"><div id="score">0</div><div id="wave"></div><div id="combo" hidden></div></div>
- <div id="right"><canvas id="map" width="192" height="280"></canvas><div id="sys">
+ <div id="right"><canvas id="map" width="192" height="192"></canvas><div id="sys">
+  <button id="bView" aria-label="Change view"><svg viewBox="0 0 24 24"><path d="M2 12q10-13 20 0q-10 13-20 0z"/><circle cx="12" cy="12" r="3"/></svg></button>
   <button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   <button id="bSound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4zM17 9q2 3 0 6M20 6q4 6 0 12"/></svg></button></div></div>
- <div id="toast" role="status"></div><div id="warn" hidden>Missile inbound: drop flares</div>
+ <div id="toast" role="status"></div><div id="warn" hidden>Missile inbound: flares or turn hard</div>
  <div id="heat"><span id="heatT">Cannon</span><div><i id="heatB"></i></div></div>
  <div id="arms"></div>
  <div id="stick" hidden><i></i></div>
 </div>
-<section class="panel" id="title"><header><h1>Kestrel</h1><p>Armor and infantry are crossing the fields toward your base. You have three drones and the sky to yourself.</p></header>
- <footer><button class="go" id="bStart">Launch drone</button><dl id="help"></dl><div id="bestT"></div></footer></section>
-<section class="panel" id="ups" hidden><div class="card"><h2 id="upH"></h2><p id="upP"></p><div id="picks"></div></div></section>
+<section class="panel" id="title"><header><h1>Kestrel</h1><p>Tanks and infantry are coming over the hills. Get in the air and stop them.</p></header>
+ <footer><button class="go" id="bStart">Fly</button><dl id="help"></dl></footer></section>
+<section class="panel" id="menu" hidden><div class="card wide"><h2>Choose a mission</h2><div id="missions" class="picks"></div><h2>Aircraft</h2><div id="planes" class="picks"></div></div></section>
+<section class="panel" id="ups" hidden><div class="card"><h2 id="upH"></h2><p id="upP"></p><div id="picks" class="picks"></div></div></section>
 <section class="panel" id="pause" hidden><div class="card"><h2>Paused</h2><p>The drone is holding its orbit.</p><div class="row"><button class="go" id="bResume">Resume</button><button class="alt" id="bQuit">End mission</button></div></div></section>
-<section class="panel" id="end" hidden><div class="card"><h2 id="endH"></h2><p id="endP"></p><div id="stats"></div><button class="go" id="bAgain">Fly again</button></div></section>
+<section class="panel" id="end" hidden><div class="card"><h2 id="endH"></h2><p id="endP"></p><div id="stats"></div><div class="row"><button class="go" id="bAgain">Fly again</button><button class="alt" id="bMenu">Missions</button></div></div></section>
 <script src="js/three.min.js"></script>
 <script src="js/core.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/world.js"></script>
 <script src="js/effects.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/planes.js"></script>
 <script src="js/physics.js"></script>
 <script src="js/weapons.js"></script>
 <script src="js/enemies.js"></script>
+<script src="js/missions.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body></html>

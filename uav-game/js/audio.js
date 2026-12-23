@@ -56,4 +56,4 @@ const snd = {
   click() { if (this.gate('i', 40)) this.tone(520, 420, .04, .09, 'triangle'); },
 };
 // How loud something at this spot should be, 0..1.
-const loud = p => clamp(1 - dist(p, focus) / 75, .12, 1);
+const loud = p => clamp(1 - Math.hypot(p.x - D.p.x, (p.y || 0) - D.p.y, p.z - D.p.z) / 520, .06, 1);

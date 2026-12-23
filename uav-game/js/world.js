@@ -1,164 +1,134 @@
 'use strict';
-// The battlefield: ground, village, trees, base, sunlight and the camera.
-// The ground is flat at y = 0 for everything that moves; anything taller than a kerb belongs in solid.
+// The battlefield: hills, fields, village, trees, airfield, sky and light.
 
 const solid = [];      // {x, z, r}: circles that ground units go around
-const houses = [];     // {x, z, r, w, d, h, a, hp, mesh, rubble, down}: physics.js brings them down
-const fuel = [];       // {x, z, r, mesh, live}: drums that blow up when hit, see physics.js
-const trees = [];      // {x, z, s, a, f, dir, down}: f 0 standing .. 1 fallen toward heading dir; call placeTree(t) after changing f
-const roadX = z => Math.sin(z * .028) * 13 + Math.sin(z * .07) * 3;   // the main road's x at a given z
-const laneZ = x => -22 + Math.sin(x * .03) * 8;                       // the cross road's z at a given x
+const houses = [];     // {x, y, z, r, w, d, h, a, hp, full, mesh, rubble, ruin, down}: physics.js brings them down
+const fuel = [];       // {x, y, z, r, mesh, live}: drums that blow up when hit, see physics.js
+const trees = [];      // {x, y, z, s, a, f, dir, down}: f 0 standing .. 1 fallen toward heading dir; call placeTree(t) after changing f
+const roadX = z => Math.sin(z * .0045) * 70 + Math.sin(z * .011) * 18;   // the main road's x at a given z, north to south
+const laneZ = x => -20 + Math.sin(x * .005) * 40;                         // the cross road's z at a given x
 
-/* ---------- light ---------- */
-scene.background = new T.Color(0x8a7a45);
-const sky = new T.HemisphereLight(0xcfe0ff, 0x8a6a3a, 1.5);
-const sun = new T.DirectionalLight(0xffdca6, 3.6);
-sun.castShadow = true;
-sun.shadow.mapSize.set(lite ? 1024 : 2048, lite ? 1024 : 2048);
-Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 10, far: 190 });
-sun.shadow.bias = -.0006; sun.shadow.normalBias = .06;
+/* ---------- height of the ground ---------- */
+// groundY reads the same grid that is drawn, triangle by triangle, so nothing floats or sinks.
+const CELLS = 224, CELL = 14, EDGE = CELLS * CELL / 2, hgt = new Float32Array((CELLS + 1) * (CELLS + 1));
+const groundY = (x, z) => {
+  const gx = clamp((x + EDGE) / CELL, 0, CELLS - .001), gz = clamp((z + EDGE) / CELL, 0, CELLS - .001), i = gx | 0, j = gz | 0, fx = gx - i, fz = gz - j, o = j * (CELLS + 1) + i;
+  const a = hgt[o], b = hgt[o + CELLS + 1], c = hgt[o + CELLS + 2], d = hgt[o + 1];
+  return fx + fz < 1 ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+};
+const groundN = (x, z, out) => { const y = groundY(x, z), e = 3; return out.set(y - groundY(x + e, z), e, y - groundY(x, z + e)).normalize(); }; // which way is up from the ground here
+const UP = V(0, 1, 0);
+const hash = (i, j) => { const n = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return n - Math.floor(n); };
+const noise = (x, z) => { const i = Math.floor(x), j = Math.floor(z), u = smooth(x - i), v = smooth(z - j); return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v); };
+const pads = [[roadX(-20), -20, 130, 8], [BASE.x, BASE.z, 200, 6]];       // level places: x, z, radius, height
+function shape(x, z) {
+  let h = (noise(x / 330, z / 330) - .3) * 48 + (noise(x / 130 + 9, z / 130) - .5) * 15 + (noise(x / 55, z / 55 + 5) - .5) * 4;
+  h += smooth((Math.hypot(x, z) - 860) / 650) * (70 + noise(x / 240 + 3, z / 240) * 230);                                              // hills close the horizon
+  h = lerp(h, 6 + (noise(.5, z / 380) - .5) * 16, smooth((60 - Math.abs(x - roadX(z))) / 45) * smooth((900 - Math.abs(z)) / 100));       // the road runs level
+  for (const [px, pz, r, y] of pads) h = lerp(h, y, smooth((r * 1.6 - Math.hypot(x - px, z - pz)) / (r * .6)));
+  return h;
+}
+
+/* ---------- light and sky ---------- */
+const HAZE = new T.Color(0xe2cfa4);
+scene.background = HAZE; scene.fog = new T.Fog(HAZE, 420, 2100);
+const sky = new T.HemisphereLight(0xcfe0ff, 0x8a6a3a, 1.6);
+const sun = new T.DirectionalLight(0xffdca6, 3.4);
+sun.castShadow = true; sun.shadow.mapSize.set(lite ? 1024 : 2048, lite ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 10, far: 700 });
+sun.shadow.bias = -.0008; sun.shadow.normalBias = .25;
 scene.add(sky, sun, sun.target);
-function setMood(wave) { }                                            // called at the start of every wave
-function stepWorld(dt) { }                                            // called every frame while the game is not paused: anything that moves by itself
-
-/* ---------- ground ---------- */
-function tex(draw) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const x = c.getContext('2d'); x.fillStyle = '#e4e4e4'; x.fillRect(0, 0, 256, 256); draw(x);
-  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; t.colorSpace = T.SRGBColorSpace; return t;
-}
-const speck = (x, n, a, w, h) => { for (let i = 0; i < n; i++) { const v = S() > .5 ? 255 : 90; x.fillStyle = `rgba(${v},${v},${v},${S(0, a)})`; x.fillRect(S(0, 256), S(0, 256), S(1, w), S(1, h)); } };
-const texes = [
-  tex(x => { for (let i = 0; i < 256; i += 32) { x.fillStyle = 'rgba(40,30,20,.42)'; x.fillRect(i, 0, 13, 256); x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(i + 15, 0, 6, 256); } speck(x, 1500, .3, 5, 6); }), // plough
-  tex(x => { speck(x, 5200, .42, 2, 12); for (let i = 0; i < 256; i += 64) { x.fillStyle = 'rgba(60,40,10,.13)'; x.fillRect(i, 0, 5, 256); } }), // straw
-  tex(x => speck(x, 3600, .34, 6, 6))]; // grass and dirt
-// Flat things on the ground are stacked by layer number, so they never flicker against each other.
-const layer = (n, map) => lam({ map, polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n * 6, side: T.DoubleSide });
-function quads(list, y, mat, scale = 9) { // each: [four [x, z] corners clockwise from north-west, colour, texture angle]
-  const P = [], C = [], U = [], c = new T.Color();
-  for (const [q, col, a = 0] of list) {
-    c.set(col);
-    for (const i of [0, 3, 2, 0, 2, 1]) {
-      const [x, z] = q[i]; P.push(x, y, z); C.push(c.r, c.g, c.b);
-      U.push((x * Math.cos(a) - z * Math.sin(a)) / scale, (x * Math.sin(a) + z * Math.cos(a)) / scale);
-    }
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('color', new T.Float32BufferAttribute(C, 3));
-  g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.computeVertexNormals();
-  const m = mesh(g, mat, false, true); scene.add(m); return m;
-}
-quads([[[[-260, -300], [260, -300], [260, 260], [-260, 260]], 0x85823f]], 0, lam({ map: texes[2] }));
-const hedges = [];
-{
-  const xs = [-190, -140, -98, -60, -27, 8, 40, 76, 118, 170], zs = [-230, -180, -138, -104, -74, -42, -12, 22, 52, 96, 140, 190];
-  const kinds = [[0xd9b45c, 1], [0xc7993f, 1], [0x8a6240, 0], [0x73513a, 0], [0x9a9447, 2], [0xe2c67c, 1], [0xb3914b, 0], [0x7f8a42, 2], [0xcfa550, 1]];
-  const out = [[], [], []], P = xs.map(x => zs.map(z => [x + S(-6, 6), z + S(-5, 5)]));
-  let last = -1;
-  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < zs.length - 1; j++) {
-    let k; do k = S(0, kinds.length) | 0; while (k === last); last = k;
-    const g = 1.1, q = [[P[i][j][0] + g, P[i][j][1] + g], [P[i + 1][j][0] - g, P[i + 1][j][1] + g], [P[i + 1][j + 1][0] - g, P[i + 1][j + 1][1] - g], [P[i][j + 1][0] + g, P[i][j + 1][1] - g]];
-    out[kinds[k][1]].push([q, kinds[k][0], S() > .5 ? S(-.1, .1) : H + S(-.1, .1)]);
-    if (S() < .5) hedges.push([P[i][j], P[i + 1][j]]);
-    if (S() < .32) hedges.push([P[i][j], P[i][j + 1]]);
-  }
-  out.forEach((l, i) => quads(l, .01, layer(1, texes[i])));
-  const strip = (pts, w, col) => pts.slice(1).map((b, i) => {
-    const a = pts[i], n = (p, q) => { const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1; return [dz / l * w, -dx / l * w]; };
-    const na = n(pts[Math.max(0, i - 1)], b), nb = n(a, pts[Math.min(pts.length - 1, i + 2)]);
-    return [[[a[0] + na[0], a[1] + na[1]], [a[0] - na[0], a[1] - na[1]], [b[0] - nb[0], b[1] - nb[1]], [b[0] + nb[0], b[1] + nb[1]]], col];
-  });
-  const main = [], cross = [];
-  for (let z = 72; z >= -240; z -= 5) main.push([roadX(z), z]);
-  for (let x = 200; x >= -200; x -= 6) cross.push([x, laneZ(x)]);
-  quads([...strip(cross, 1.9, 0xa98f63), ...strip(main, 2.8, 0xb89d70)], .03, layer(2, texes[2]));
-  quads([-1, 1].flatMap(s => strip(main.map(([x, z]) => [x + s * 1.1, z]), .3, 0x8a7047)), .04, layer(3, texes[2]));
-  quads([[[[-27, 68], [27, 68], [27, 104], [-27, 104]], 0xa89468], [[[-5, 71], [5, 71], [5, 103], [-5, 103]], 0x6d6a60]], .05, layer(4, texes[2]));
-  quads([74, 80, 86, 92, 98].map(z => [[[-.35, z], [.35, z], [.35, z + 3], [-.35, z + 3]], 0xf6ecd2]), .06, layer(5, texes[2]));
+const dome = (() => {
+  const g = new T.SphereGeometry(3400, 24, 14), n = g.attributes.position, c = [], lo = HAZE, hi = new T.Color(0x5c8dbd), k = new T.Color();
+  for (let i = 0; i < n.count; i++) { k.copy(lo).lerp(hi, smooth(n.getY(i) / 3400 * 1.7)); c.push(k.r, k.g, k.b); }
+  g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
+  const m = new T.Mesh(g, ir(new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false }))); m.renderOrder = -1; scene.add(m); return m;
+})();
+function setMood(name) { }                                            // 'morning' and so on, called when a mission starts
+function stepWorld(dt) {                                              // every frame, menus included: light and sky follow the aircraft
+  dome.position.copy(cam.position);
+  const x = Math.round((D.p.x + D.f.x * 110) / 8) * 8, z = Math.round((D.p.z + D.f.z * 110) / 8) * 8, y = groundY(x, z);
+  sun.target.position.set(x, y, z); sun.position.set(x - 180, y + 230, z - 110);
 }
 
-/* ---------- village and base ---------- */
-{
-  const walls = [0xd8c9a8, 0xc9b48c, 0xb7a88c, 0xe0d4b8], roofs = [0xa5492f, 0x8a4431, 0x6f5a4c, 0xb35a38];
-  const house = (x, z, a, w, d, ruin) => {
-    const h = S(2.8, 3.8), wall = walls[S(0, 4) | 0], roof = roofs[S(0, 4) | 0], whole = [], bits = [];
-    for (const s of [-1, 1]) bits.push([box(.35, h * S(.35, 1), d), wall, [s * w / 2, h * .3, 0]], [box(w * S(.4, 1), h * S(.4, .9), .35), wall, [S(-1, 1), h * .3, s * d / 2]]);
-    for (let i = 0; i < 12; i++) bits.push([box(S(.4, 1.3), S(.3, .8), S(.4, 1.3)), [wall, 0x5b5148, 0x8b4a36][i % 3], [S(-w, w) * .5, .25, S(-d, d) * .5], [S(), S(0, 3), S()]]);
-    const slope = Math.hypot(w / 2 + .4, 1.9), an = Math.atan2(1.9, w / 2 + .4), gable = new T.CylinderGeometry(.01, w / 2, 1.8, 4, 1);
-    gable.rotateY(Math.PI / 4); gable.scale(1.3, 1, d / w * 1.3);
-    whole.push([box(w, h, d), wall, [0, h / 2, 0]], [gable, wall, [0, h + .8, 0]], [box(.7, 1.6, .7), 0x7c6a58, [w * .22, h + 1.6, d * .22]]);
-    for (const s of [-1, 1]) { const g = box(slope, .22, d + .9); g.rotateZ(-s * an); whole.push([g, roof, [s * (w / 4 + .1), h + .9, 0]]); }
-    const m = mesh(merge(whole), mCold), rubble = mesh(merge(bits), mCold);
-    for (const o of [m, rubble]) { o.position.set(x, 0, z); o.rotation.y = a; scene.add(o); }
-    const o = { x, z, r: Math.hypot(w, d) / 2 + .6, w, d, h, a, hp: 260, mesh: m, rubble, ruin: !!ruin, down: !!ruin };
-    m.visible = !ruin; rubble.visible = !!ruin; houses.push(o); solid.push(o);
-  };
-  for (const h of [[-14, -36, .1, 6, 8], [-24, -31, .2, 5, 7, 1], [-13, -8, -.1, 6, 9], [-26, -10, 0, 5, 6], [4, -40, .3, 6, 7, 1], [12, -34, .1, 5, 8], [9, -6, .15, 7, 8, 1], [21, -12, -.2, 5, 7], [25, -33, 0, 6, 8, 1],
-    [-38, -29, .4, 5, 7], [36, -8, .3, 6, 9], [-58, 18, .5, 7, 10], [-50, 28, .5, 5, 7, 1], [55, 30, -.3, 7, 11], [62, -70, .2, 6, 9, 1], [-62, -82, .1, 7, 9], [-92, -30, 0, 7, 9], [96, 10, .3, 7, 9]]) house(...h);
-  const parts = [];
-  for (const [x, z] of [[-44, 2], [48, -50], [-70, -50], [60, 5], [-35, -66], [30, -92], [-80, 50], [86, -30]]) // hay bales
-    for (let i = 0; i < 7; i++) parts.push([cyl(.85, .85, 1.3, 9), 0xe3bf62, [x + S(-10, 10), .85, z + S(-9, 9)], [0, S(0, 3), H]]);
-  for (let z = 52; z > -170; z -= 16) { const x = roadX(z) + 5.5; parts.push([cyl(.12, .16, 6.5, 5), 0x5f4a35, [x, 3.2, z]], [box(2, .16, .16), 0x5f4a35, [x, 6, z]]); }
-  const bags = (x0, z0, x1, z1) => {
-    const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 1.25), a = Math.atan2(x1 - x0, z1 - z0);
-    for (let i = 0; i <= n; i++) for (let k = 0; k < 2; k++) parts.push([box(.8, .5, 1.2), k ? 0xcdb789 : 0xb9a172, [lerp(x0, x1, (i + k * .4) / n), .25 + k * .48, lerp(z0, z1, (i + k * .4) / n)], [0, a + S(-.1, .1), 0]]);
-  };
-  bags(-28, 67, -6, 66); bags(6, 66, 28, 67); bags(-28, 67, -29, 90); bags(28, 67, 29, 90);
-  for (let i = 0; i < 9; i++) { const o = i > 4 ? -6 : 6; bags(-44 + i * 10 - o, 54 + (i % 2) * 2.5, -38 + i * 10 - o, 56 - (i % 2) * 2.5); }
-  const tent = (x, z, c) => parts.push([new T.CylinderGeometry(2.6, 2.6, 7, 3, 1), c, [x, 1.3, z], [H, 0, 0], [1, 1, .85]]);
-  tent(-19, 76, 0x77805a); tent(-12.5, 76, 0x6c7552); tent(-19, 87, 0x77805a); tent(15, 88, 0x6c7552); tent(22, 88, 0x77805a);
-  parts.push([box(9, 3, 5), 0xb5a67e, [17, 1.5, 76]], [box(9.4, .3, 5.4), 0x5d6248, [17, 3.1, 76]], [cyl(.08, .12, 9, 5), 0x4c4a40, [20, 6, 76]], [cyl(1.5, .4, .6, 10), 0xe9e3d0, [14.5, 4.1, 76], [.6, 0, .3]]);
-  for (let i = 0; i < 9; i++) parts.push([box(1.4, 1, 1), [0x5f6b45, 0x7a6a42][i % 2], [9 + (i % 3) * 1.6, .5 + (i > 5 ? 1 : 0), 82 + (i / 3 | 0) % 2 * 1.3]]);
-  scene.add(mesh(merge(parts), mCold));
-}
-
-/* ---------- fuel dumps ---------- */
-{
-  const g = merge([[-.5, -.4], [.5, -.3], [0, .5], [.95, .55]].flatMap(([x, z]) => [[cyl(.42, .42, 1.1, 9), 0xb8402a, [x, .55, z]], [cyl(.44, .44, .08, 9), 0xe8dcc0, [x, .8, z]]]));
-  for (const [x, z] of [[-6, -27], [17, -24], [-30, -18], [30, 6], [-20, 30], [14, 40], [-46, -56], [44, -70]]) { const m = mesh(g, mCold); m.position.set(x, 0, z); scene.add(m); fuel.push({ x, z, r: 1.4, mesh: m, live: true }); }
-}
-
-/* ---------- trees ---------- */
+/* ---------- the land: one group, rebuilt when a mission uses another map ---------- */
+let land = new T.Group(), mapId = '';
 const o3 = new T.Object3D();                                          // scratch object for building matrices
 function placeTree(t) {
-  o3.position.set(t.x, 0, t.z); o3.rotation.set(t.f * 1.45, t.f ? t.dir : t.a, 0, 'YXZ'); o3.scale.setScalar(t.s); o3.updateMatrix();
+  o3.position.set(t.x, t.y, t.z); o3.rotation.set(t.f * 1.45, t.f ? t.dir : t.a, 0, 'YXZ'); o3.scale.setScalar(t.s); o3.updateMatrix();
   t.m.setMatrixAt(t.i, o3.matrix); t.m.instanceMatrix.needsUpdate = true;
 }
-{
-  const kinds = [[], []];
-  for (const [[ax, az], [bx, bz]] of hedges) {
-    const n = Math.hypot(bx - ax, bz - az) / 2.9;
-    for (let i = 0; i < n; i++) {
-      const x = lerp(ax, bx, i / n) + S(-.9, .9), z = lerp(az, bz, i / n) + S(-.9, .9);
-      if (Math.abs(x - roadX(z)) < 5 || Math.abs(x) < 34 && z > 48 || Math.abs(z - laneZ(x)) < 3.5 || S() < .18 || solid.some(s => Math.hypot(x - s.x, z - s.z) < s.r + 1)) continue;
-      const t = { x, z, s: S(.75, 1.3), a: S(0, 6), f: 0, dir: 0, down: false }; kinds[S() < .72 ? 0 : 1].push(t); trees.push(t);
-    }
+function paintGround(hedges) { // the whole field as one picture, north at the top
+  const size = lite ? 2048 : 4096, c = document.createElement('canvas'), k = size / 2 / HALF; c.width = c.height = size;
+  const g = c.getContext('2d'); g.scale(k, k); g.translate(HALF, HALF); g.lineCap = g.lineJoin = 'round';
+  g.fillStyle = '#7f7d3d'; g.fillRect(-HALF, -HALF, HALF * 2, HALF * 2);
+  const n = 17, step = HALF * 2 / n, P = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => [i * step - HALF + (i % n ? S(-24, 24) : 0), j * step - HALF + (j % n ? S(-24, 24) : 0)]));
+  const kinds = ['#d9b45c', '#c7993f', '#8a6240', '#73513a', '#9a9447', '#e2c67c', '#b3914b', '#7f8a42', '#cfa550', '#a39a4f'];
+  let last = -1;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    let q; do q = S(0, kinds.length) | 0; while (q === last); last = q;
+    const corners = [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]], mx = (corners[0][0] + corners[2][0]) / 2, mz = (corners[0][1] + corners[2][1]) / 2;
+    g.save(); g.beginPath(); for (const [x, z] of corners) g.lineTo(lerp(x, mx, .035), lerp(z, mz, .035)); g.closePath(); g.fillStyle = kinds[q]; g.fill(); g.clip();
+    g.translate(mx, mz); g.rotate(S() < .5 ? S(-.2, .2) : H + S(-.2, .2)); g.lineWidth = q === 2 || q === 3 ? 1.5 : .8; g.strokeStyle = q === 2 || q === 3 ? 'rgba(40,25,15,.34)' : 'rgba(70,45,10,.17)';
+    g.beginPath(); for (let x = -90; x < 90; x += 3.4) { g.moveTo(x, -95); g.lineTo(x, 95); } g.stroke(); g.restore();
+    if (S() < .5) hedges.push([P[i][j], P[i + 1][j]]); if (S() < .4) hedges.push([P[i][j], P[i][j + 1]]);
   }
-  const leaf = merge([[cyl(.16, .25, 1.8, 5), 0x5a4530, [0, .9, 0]], [ball(1.45), 0x6f7d35, [0, 2.5, 0]], [ball(1), 0x84903f, [.7, 3.2, .35]], [ball(.95), 0x5d6b2f, [-.75, 2.1, -.4]]]);
-  const pine = merge([[cyl(.14, .2, 1.5, 5), 0x4d3b2a, [0, .7, 0]], [new T.ConeGeometry(1.35, 2.4, 7), 0x3f5a36, [0, 2.1, 0]], [new T.ConeGeometry(1, 2, 7), 0x4b6a3f, [0, 3.4, 0]]]);
-  kinds.forEach((list, k) => {
-    const m = new T.InstancedMesh(k ? pine : leaf, mCold, list.length); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
-    list.forEach((t, i) => { t.m = m; t.i = i; placeTree(t); });
-  });
+  for (let i = 0; i < 9000; i++) { g.fillStyle = S() > .5 ? 'rgba(255,240,200,.10)' : 'rgba(40,35,10,.12)'; const r = S(.6, 5); g.beginPath(); g.ellipse(S(-HALF, HALF), S(-HALF, HALF), r, r * S(.4, 1), S(0, 3), 0, 7); g.fill(); }
+  const way = (pts, w, col) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (const [x, z] of pts) g.lineTo(x, z); g.stroke(); }, main = [], cross = [];
+  for (let t = -HALF; t <= HALF; t += 8) { if (t < 440) main.push([roadX(t), t]); cross.push([t, laneZ(t)]); }
+  way(cross, 7, '#9c8157'); way(main, 11, '#a88c60'); way(main, 8, '#b89d70'); for (const s of [-1.8, 1.8]) way(main.map(([x, z]) => [x + s, z]), 1, '#8a7047');
+  way([[roadX(436), 436], [30, 470], [40, 520]], 8, '#b89d70');
+  g.fillStyle = '#a08c62'; g.beginPath(); g.ellipse(BASE.x, BASE.z, 120, 165, 0, 0, 7); g.fill();
+  g.fillStyle = '#5f5d56'; g.fillRect(-13, 460, 26, 290); g.fillStyle = '#6d6a60'; g.fillRect(13, 560, 46, 60); g.fillStyle = '#f6ecd2'; for (let z = 474; z < 740; z += 24) g.fillRect(-.7, z, 1.4, 12); for (let i = -9; i <= 9; i += 3) g.fillRect(i - .8, 463, 1.6, 9);
+  for (let x = -330; x < 330; x += 22) way([[x, FRONT + (x / 22 & 1) * 9], [x + 22, FRONT + (x / 22 + 1 & 1) * 9]], 4.4, '#4d3a28');
+  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.MirroredRepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); return t;
 }
+function setMap(id) {
+  if (id === mapId) return; mapId = id; seed = 7;
+  scene.remove(land); land.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.map) { o.material.map.dispose(); o.material.dispose(); } } });
+  land = new T.Group(); scene.add(land); for (const l of [solid, houses, fuel, trees]) l.length = 0;
+  for (let j = 0, o = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++) hgt[o++] = shape(i * CELL - EDGE, j * CELL - EDGE);
+  const hedges = [], ground = lam({ map: paintGround(hedges), flatShading: true, vertexColors: false }), chunk = 28;
+  for (let cj = 0; cj < CELLS; cj += chunk) for (let ci = 0; ci < CELLS; ci += chunk) {
+    const P = [], U = [], I = [];
+    for (let j = 0; j <= chunk; j++) for (let i = 0; i <= chunk; i++) { const x = (ci + i) * CELL - EDGE, z = (cj + j) * CELL - EDGE; P.push(x, hgt[(cj + j) * (CELLS + 1) + ci + i], z); U.push((x + HALF) / 2 / HALF, 1 - (z + HALF) / 2 / HALF); if (i < chunk && j < chunk) { const a = j * (chunk + 1) + i, b = a + chunk + 1; I.push(a, b, a + 1, b, b + 1, a + 1); } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); land.add(mesh(g, ground, false));
+  }
+  // houses
+  const walls = [0xd8c9a8, 0xc9b48c, 0xb7a88c, 0xe0d4b8], roofs = [0xa5492f, 0x8a4431, 0x6f5a4c, 0xb35a38];
+  const house = (x, z, a, w, d, ruin) => {
+    if (Math.abs(x - roadX(z)) < w * .5 + 9 || Math.abs(z - laneZ(x)) < d * .5 + 7 || solid.some(s => Math.hypot(s.x - x, s.z - z) < s.r + d * .6 + 6)) return;
+    const y = groundY(x, z) - .3, h = S(5, 6.6), wall = walls[S(0, 4) | 0], roof = roofs[S(0, 4) | 0], whole = [], bits = [], rise = w * .3, slope = Math.hypot(w / 2 + .7, rise), an = Math.atan2(rise, w / 2 + .7);
+    for (const s of [-1, 1]) bits.push([box(.6, h * S(.35, 1), d), wall, [s * w / 2, h * .3, 0]], [box(w * S(.4, 1), h * S(.4, .9), .6), wall, [S(-1, 1), h * .3, s * d / 2]]);
+    for (let i = 0; i < 14; i++) bits.push([box(S(.7, 2.2), S(.5, 1.3), S(.7, 2.2)), [wall, 0x5b5148, 0x8b4a36][i % 3], [S(-w, w) * .5, .4, S(-d, d) * .5], [S(), S(0, 3), S()]]);
+    whole.push([box(w, h, d), wall, [0, h / 2, 0]], [box(1.2, 2.6, 1.2), 0x7c6a58, [w * .22, h + rise * .7, d * .22]]);
+    for (const s of [-1, 1]) { const g = box(slope, .4, d + 1.6); g.rotateZ(-s * an); whole.push([g, roof, [s * (w / 4 + .15), h + rise / 2, 0]]); for (let k = 0; k < 3; k++) whole.push([box(w - (k + .5) * w / 3, rise / 3, .4), wall, [0, h + (k + .5) * rise / 3, s * (d / 2 - .2)]]); }
+    for (let i = -1; i <= 1; i++) for (const s of [-1, 1]) whole.push([box(.15, 1.7, 1.4), 0x3d4a4c, [s * (w / 2 + .05), h * .55, i * d * .28]]);
+    const m = mesh(merge(whole), mCold), rubble = mesh(merge(bits), mCold);
+    for (const o of [m, rubble]) { o.position.set(x, y, z); o.rotation.y = a; land.add(o); }
+    const o = { x, y, z, r: Math.hypot(w, d) / 2 + 1, w, d, h, a, hp: 260, full: 260, mesh: m, rubble, ruin: !!ruin, down: !!ruin }; m.visible = !ruin; rubble.visible = !!ruin; houses.push(o); solid.push(o);
+  };
+  for (let i = 0; i < 46; i++) { const z = S(-150, 110), s = i % 2 ? 1 : -1; house(roadX(z) + s * S(17, 85), z, S(-.25, .25), S(9, 13), S(12, 17), S() < .22); }
+  for (const [x, z] of [[-430, 150], [420, -120], [-380, -330], [330, 210], [470, -420]]) for (let i = 0; i < 4; i++) house(x + S(-45, 45), z + S(-45, 45), S(0, 3), S(10, 14), S(14, 20), S() < .2);
+  // the airfield and the trench line
+  const parts = [], add = (geo, col, x, y, z, r, s) => parts.push([geo, col, [x, groundY(x, z) + y, z], r, s]);
+  for (const [x, z] of [[78, 540], [78, 590], [78, 640]]) add(new T.CylinderGeometry(15, 15, 34, 12, 1, false, 0, Math.PI), 0x77805a, x, 0, z, [H, 0, H], [1, 1, .9]);
+  for (const [x, z] of [[-50, 520], [-75, 520], [-50, 555], [-75, 555], [-60, 690]]) add(new T.CylinderGeometry(6, 6, 16, 3, 1), 0x6c7552, x, 2.6, z, [H, 0, 0], [1, 1, .85]);
+  add(box(9, 22, 9), 0xc9bb94, -45, 11, 620); add(box(13, 6, 13), 0x4b5652, -45, 25, 620); add(box(14, 1, 14), 0xd8c9a8, -45, 28.5, 620); add(cyl(.2, .3, 14, 5), 0x4c4a40, -45, 36, 620);
+  for (let x = -330; x < 330; x += 5) if (Math.abs(x - roadX(FRONT)) > 12) for (let k = 0; k < 2; k++) add(box(4.6, 1.2, 1.9), k ? 0xcdb789 : 0xb9a172, x + k * 2, .5 + k * 1.1, FRONT - 6 + Math.abs(((x + 330) / 22) % 2 - 1) * 9, [0, S(-.12, .12), 0]);
+  land.add(mesh(merge(parts), mCold));
+  const drums = merge([[-1.2, -1], [1.2, -.8], [0, 1.2], [2.2, 1.3], [-2, 1]].flatMap(([x, z]) => [[cyl(1, 1, 2.6, 9), 0xb8402a, [x, 1.3, z]], [cyl(1.05, 1.05, .2, 9), 0xe8dcc0, [x, 1.9, z]]]));
+  for (const z of [-560, -470, -380, -240, -120, 60, 170, 250]) { const x = roadX(z) + (S() < .5 ? -1 : 1) * S(16, 24); if (solid.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 4)) continue; const y = groundY(x, z), m = mesh(drums, mCold); m.position.set(x, y, z); land.add(m); fuel.push({ x, y, z, r: 3, mesh: m, live: true }); }
+  // trees, in blocks so the camera can skip the ones behind it
+  const leaf = merge([[cyl(.3, .45, 3, 5), 0x5a4530, [0, 1.5, 0]], [ball(2.6, 1), 0x6f7d35, [0, 4.6, 0]], [ball(1.8, 0), 0x84903f, [1.2, 6, .6]]]), pine = merge([[cyl(.25, .36, 2.6, 5), 0x4d3b2a, [0, 1.2, 0]], [new T.ConeGeometry(2.4, 4.4, 7), 0x3f5a36, [0, 3.8, 0]], [new T.ConeGeometry(1.7, 3.8, 7), 0x4b6a3f, [0, 6.2, 0]]]), blocks = {};
+  const plant = (x, z, k) => { if (Math.abs(x - roadX(z)) < 13 || Math.abs(z - laneZ(x)) < 9 || Math.hypot(x - BASE.x, z - BASE.z) < 190 || Math.abs(z - FRONT) < 20 || solid.some(s => Math.hypot(x - s.x, z - s.z) < s.r + 2)) return; const t = { x, y: groundY(x, z) - .2, z, s: S(.75, 1.35), a: S(0, 6), f: 0, dir: 0, down: false }; (blocks[k + ',' + Math.floor(x / 400) + ',' + Math.floor(z / 400)] ??= []).push(t); trees.push(t); };
+  for (const [[ax, az], [bx, bz]] of hedges) { const n = Math.hypot(bx - ax, bz - az) / 9; for (let i = 0; i < n; i++) if (S() < .8) plant(lerp(ax, bx, i / n) + S(-2, 2), lerp(az, bz, i / n) + S(-2, 2), S() < .8 ? 0 : 1); }
+  for (const [x, z, r] of [[-300, 20, 60], [290, -270, 75], [-560, -140, 80], [560, 120, 80], [-220, -480, 55], [600, -560, 90], [-600, 400, 80]]) for (let i = 0; i < r * 1.1; i++) { const a = S(0, 6.3), d = Math.sqrt(S()) * r; plant(x + Math.cos(a) * d, z + Math.sin(a) * d, 1); }
+  for (const k in blocks) { const list = blocks[k], m = new T.InstancedMesh(k[0] === '1' ? pine : leaf, mCold, list.length); m.castShadow = m.receiveShadow = true; land.add(m); list.forEach((t, i) => { t.m = m; t.i = i; placeTree(t); }); m.computeBoundingSphere(); }
+}
+setMap('farm');
 onReset(() => {
   for (const t of trees) if (t.down) { t.down = false; t.f = 0; placeTree(t); }
   for (const f of fuel) f.live = f.mesh.visible = true;
-  for (const h of houses) { h.hp = 260; h.down = h.ruin; h.mesh.visible = !h.down; h.rubble.visible = h.down; }
+  for (const h of houses) { h.hp = h.full; h.down = h.ruin; h.mesh.visible = !h.down; h.rubble.visible = h.down; }
 });
-
-/* ---------- camera ---------- */
-const focus = V(0, 8, -10);                                           // the point the camera looks at
-let zoom = 1, shake = 0;                                              // zoom is set by ui.js, .7 (close) .. 1.35 (far)
-const addShake = a => { if (!calm) shake = Math.min(1.6, shake + a); };
-const ray = new T.Raycaster(), aimPlane = new T.Plane(V(0, 1, 0), -.5), ndc = new T.Vector2(), sv = V();
-function scr(x, y, z) { sv.set(x, y, z).project(cam); return [(sv.x + 1) / 2 * W, (1 - sv.y) / 2 * HH, sv.z < 1]; } // world point to screen pixels
-function stepCam(dt) {
-  const title = state === 'title', tall = W / HH < 1 ? Math.min(1.35, (HH / W) ** .4) : 1, h = 60 * zoom * tall * (title ? .72 : 1), o = D.orbit, k = ease(2.6, dt);
-  focus.x = lerp(focus.x, o ? o.x : D.p.x + Math.sin(D.h) * 5, k); focus.z = lerp(focus.z, o ? o.z : D.p.z + Math.cos(D.h) * 5, k);
-  shake = Math.max(0, shake - dt * 2.6); const s = shake * shake * .9;
-  cam.position.set(focus.x + R(-s, s), focus.y + h, focus.z + h * (title ? .75 : .42) + R(-s, s)); cam.lookAt(focus.x + R(-s, s) * .5, focus.y, focus.z);
-  const sx = Math.round(focus.x), sz = Math.round(focus.z - 4); sun.target.position.set(sx, 0, sz); sun.position.set(sx - 52, 74, sz - 34);
-  cam.updateMatrixWorld();
-  ndc.set(aimPx.x / W * 2 - 1, 1 - aimPx.y / HH * 2); ray.setFromCamera(ndc, cam); ray.ray.intersectPlane(aimPlane, aim);
-}

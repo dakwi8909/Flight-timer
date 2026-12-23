@@ -2,11 +2,11 @@
 // Kestrel: shared helpers, renderer, materials and mission state.
 //
 // The game is a set of plain scripts that share one scope. index.html loads them in this order:
-//   core, audio, world, effects, physics, weapons, enemies, ui, main
+//   core, audio, world, effects, camera, planes, physics, weapons, enemies, missions, ui, main
 // so code that runs at load time may only use what came before it. Functions that run during the game may call anything.
 //
-// Axes: x right, y up, z toward the player's base (south). The ground is flat at y = 0.
-// Angles: a heading h points along (sin h, cos h) in (x, z). Every model faces +z at heading 0. A growing heading turns left.
+// Axes: x east, y up, z south. groundY(x, z) in world.js is the height of the ground.
+// Angles: a heading h points along (sin h, cos h) in (x, z), so north is PI. Every model faces +z at heading 0. A growing heading turns left.
 
 const T = THREE, $ = id => document.getElementById(id);
 const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -15,6 +15,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);          // x = lerp(x, goal, ease(3, dt)) looks the same at any frame rate
 const R = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const pick = a => a[Math.random() * a.length | 0];
+const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));       // angle into -PI..PI
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);      // distance over the ground
 const H = Math.PI / 2;
@@ -25,10 +26,12 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let touch = matchMedia('(pointer: coarse)').matches;          // ui.js updates this when the player switches input
 const lite = touch && Math.min(screen.width, screen.height) < 600; // a phone: spend less on extras
 
-const ALT = 20;        // the drone's flying height
-const MAPX = 78;       // the drone stays within +-MAPX
-const NORTH = -118;    // enemies enter around this z
-const BASEZ = 82;      // middle of the player's base; its front wall is at z = 66, x -28..28
+// The battlefield. Enemies come from the north, the player's airfield is in the south.
+const HALF = 800;                                             // the field is x, z within +-HALF; the player is turned back at the edge
+const NORTH = -640;                                           // enemies start around this z
+const FRONT = 330;                                            // the friendly trench line, west to east
+const BASE = { x: 0, z: 600, r: 170 };                        // the airfield; its runway runs north to south through the middle
+const SIZE = 1.7;                                             // ground models are drawn this much larger, so they read from the air
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('kestrel.' + k)) ?? d; } catch { return d; } },
@@ -41,7 +44,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
 $('stage').append(renderer.domElement);
 const scene = new T.Scene();
-const cam = new T.PerspectiveCamera(42, 1, 8, 320);
+const cam = new T.PerspectiveCamera(62, 1, .5, 4200);
 let W = 1, HH = 1;                                            // screen size in CSS pixels
 
 /* ---------- materials ---------- */
@@ -88,8 +91,9 @@ function mesh(geo, mat, cast = true, receive = true) {
 }
 
 /* ---------- mission state ---------- */
-let state = 'title';   // 'title' | 'play' | 'ups' (choosing a refit) | 'pause' | 'end'
+let state = 'title';   // 'title' | 'menu' (missions and hangar) | 'play' | 'ups' (choosing a refit) | 'pause' | 'end'
 let time = 0;          // seconds of simulated time since the page opened
+let view = store.get('view', 'chase') === 'cockpit' ? 'cockpit' : 'chase'; // set it with setView()
 // G holds everything about the current mission. Each file declares its own fields with addState({...}) at load time;
 // values must be plain JSON, because a mission can be saved and restored. onReset(fn) runs whenever the field is cleared.
 const DEFAULTS = {}, resets = [];
@@ -101,11 +105,13 @@ addState({ wave: 0, score: 0, lives: 3, hull: 100, hullMax: 100, base: 100, dead
 const ready = () => state === 'play' && !G.dead;              // the player can act
 
 // These arrays are never replaced, only emptied, so any file may keep a reference to them.
-const units = [];      // living enemies, see enemies.js
+const units = [];      // living enemies on the ground and in the air, see enemies.js
 const shots = [];      // bullets and shells in flight, see physics.js
 const missiles = [];   // guided missiles of both sides, see weapons.js
-const D = { p: V(0, ALT, 20), v: V(), h: Math.PI, sp: 14, turn: 0, orbit: null }; // the drone: position, velocity, heading, speed, turn rate, orbit centre when loitering
-const aim = V();       // the point on the ground under the crosshair
-const aimPx = { x: innerWidth / 2, y: innerHeight * .4 };     // the crosshair on screen
-const input = { x: 0, y: 0, fire: false, boost: false };      // x, y in -1..1 (y down the screen = south), written by ui.js
+// The player's aircraft. p position, v velocity, f u r forward up right, q attitude, h heading, pitch (up +), bank (right +), turn heading change per second (left +),
+// sp speed, alt height above the ground. Only physics.js writes it.
+const D = { p: V(0, 90, 480), v: V(), f: V(0, 0, -1), u: V(0, 1, 0), r: V(1, 0, 0), q: new T.Quaternion(), h: Math.PI, pitch: 0, bank: 0, turn: 0, sp: 70, alt: 90 };
+const aim = V();       // where the cannon's rounds will land: a point on the ground or straight ahead, written by weapons.js
+// What the player asks for, written by ui.js: x turn right +, y nose up +, thr -1 brake .. 0 cruise .. 1 boost, roll -1..1 evasive roll (0 most of the time), fire the cannon
+const input = { x: 0, y: 0, thr: 0, roll: 0, fire: false };
 const seen = { hit: -9, kill: -9, hurt: -9, from: V() };       // for the display, in seconds of time: when the player last hit something, killed something, and was hit (and from where)
