@@ -61,7 +61,7 @@ function blast(p, r) {
     const g = rings[ringI = (ringI + 1) % 6]; g.position.set(p.x, gy + .8, p.z); g.t = 0; g.r = r * 1.35; g.visible = true;
   }
   const near = clamp(1 - D.p.distanceTo(tv.set(p.x, y, p.z)) / 420, 0, 1);
-  addShake(r * .05 * near * near); snd.boom(r, .2 + near * .8);
+  addShake(r * .05 * near * near); snd.boom(r, .2 + near * .8, p);
 }
 // A gun fires at p along heading yaw. size: .5 rifle, 1 cannon, 2 tank gun. yaw is a heading.
 function muzzle(p, yaw, size = 1) {

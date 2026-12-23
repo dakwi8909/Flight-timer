@@ -1,106 +1,341 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Kestrel drone strike</title>
-<meta name="claude:search" content="A 3D flight combat game. It has two modes: flight, seen from behind the aircraft or from the cockpit, and top down, seen from above. You fly an armed drone or jet low over farmland and destroy tanks, trucks and infantry with a cannon, guided missiles, rockets and bombs. Has missions, an endless mode with upgrades, four aircraft and a thermal camera. Plays with mouse and keyboard or touch. Also: jet game, air combat, ground attack, flight shooter.">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="claude:search" content="A 3D flight combat game. It has two modes: flight, seen from behind the aircraft or from the cockpit, and top down, seen from above. You fly an armed drone or jet low over farmland and destroy tanks, trucks and infantry with a cannon, guided missiles, rockets and bombs. Has missions, an endless mode with upgrades, four aircraft, flares, a thermal camera and synthesised sound. Plays with touch, mouse, keyboard or a gamepad. Also: jet game, air combat, ground attack, flight shooter.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
 @font-face{font-family:"Saira Condensed";font-weight:500;font-display:swap;src:url(fonts/saira-500.woff2) format("woff2")}
 @font-face{font-family:"Saira Condensed";font-weight:600;font-display:swap;src:url(fonts/saira-600.woff2) format("woff2")}
 @font-face{font-family:"Saira Condensed";font-weight:700;font-display:swap;src:url(fonts/saira-700.woff2) format("woff2")}
 @font-face{font-family:"Saira Stencil One";font-display:swap;src:url(fonts/saira-stencil.woff2) format("woff2")}
-:root{color-scheme:dark;--dk:#26261b;--pa:#f6ecd2;--red:#ff4a2a;--mid:#b9b08f;
---t:max(12px,env(safe-area-inset-top,0px));--b:max(14px,env(safe-area-inset-bottom,0px));--l:max(16px,env(safe-area-inset-left,0px));--r:max(16px,env(safe-area-inset-right,0px))}
+
+:root{color-scheme:dark;--dk:#26261b;--pa:#f6ecd2;--red:#ff4a2a;--mid:#c2b995;--olive:#45432f;--plate:rgb(38 38 27/.86);--ink:#1d1d14;
+ --t:max(12px,env(safe-area-inset-top,0px));--b:max(14px,env(safe-area-inset-bottom,0px));--l:max(16px,env(safe-area-inset-left,0px));--r:max(16px,env(safe-area-inset-right,0px));
+ --map:128px;--sys:44px;--cell:78px;--gap:10px}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%;margin:0;overflow:hidden;background:#8a7a45;color:var(--pa);font:600 17px/1.4 "Saira Condensed","Arial Narrow",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+html,body{position:fixed;inset:0;margin:0;overflow:hidden;background:#8a7a45;color:var(--pa);font:600 17px/1.35 "Saira Condensed","Arial Narrow",sans-serif;
+ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior:none;touch-action:none}
+body{--block:78px}
+body.touch{--block:calc(var(--cell)*3 + var(--gap)*2)}body.touch.top{--block:calc(var(--cell)*2 + var(--gap))} /* height of the controls under the right thumb */
 #stage,#over{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 #stage canvas{display:block;touch-action:none}
 #over{pointer-events:none}
-.play #stage{cursor:none}#wave{white-space:pre-line}#menu{background:rgb(38 38 27/.35)}.wide{width:min(100%,1080px)}.wide h2:not(:first-child){margin-top:26px}.top #bView{display:none}#modes{grid-template-columns:1fr 1fr;margin-bottom:26px}#missions{grid-template-columns:repeat(4,minmax(0,1fr))}#planes{grid-template-columns:repeat(4,minmax(0,1fr))}.picks button[aria-pressed=true]{background:var(--pa);color:var(--dk)}.picks small{margin-top:auto;color:var(--mid)}#arm-gun{display:none}.touch #arm-gun{display:block;background:var(--red);color:#fff}
-button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:3px solid var(--pa);outline-offset:3px}
-[hidden]{display:none!important}
+[data-state=play]:not(.touch) #stage{cursor:none}
+[hidden],.touch .mouse,body:not(.touch) .finger,.top .flight{display:none!important}
+button{font:inherit;color:inherit;border:0;margin:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--pa);outline-offset:3px}
+svg{display:block;fill:currentColor}
+svg .l{fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+p,h1,h2,h3{margin:0}
+.plate{background:var(--plate);border-radius:4px}
+
+/* ---------- over the picture: a drone's camera, and a red edge when the hull or the line is nearly gone ---------- */
+#feed,#edge{position:fixed;inset:0;pointer-events:none;visibility:hidden}
+[data-state=play] #feed.on{visibility:visible;background:repeating-linear-gradient(rgb(20 22 14/.1) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 58%,rgb(16 18 12/.5))}
+#edge{box-shadow:inset 0 0 min(11vmin,90px) min(1.6vmin,12px) rgb(222 44 18/.8);opacity:0;transition:opacity .4s,visibility .4s}
+[data-state=play] #edge.on{opacity:1;visibility:visible;animation:throb 1.5s ease-in-out infinite alternate}
+@keyframes throb{to{opacity:.5}}
+[data-state=play] #edge.hurt{opacity:.9;visibility:visible;animation:none;transition:none}
+@media(prefers-reduced-motion:reduce){[data-state=play] #edge.hurt{opacity:.45}}
+
+/* ---------- display in flight ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;visibility:hidden}
-.play #hud{visibility:visible}
-#bars{position:absolute;left:var(--l);top:var(--t);width:min(42vw,230px);background:rgb(38 38 27/.86);padding:9px 12px 11px;border-radius:4px;font-size:16px;line-height:1.2}
-#bars p{margin:0 0 3px;display:flex;justify-content:space-between}
-#bars p+div{height:8px;background:#4b4936;margin-bottom:8px}
-#bars p+div:last-child{margin:0}
-#bars i{display:block;height:100%;background:var(--pa);transform-origin:0 50%}
-#bars i.low{background:var(--red)}
-#mid{position:absolute;top:var(--t);left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 1px 5px #2229;line-height:1.05}
-#score{font-size:38px;font-weight:700;font-variant-numeric:tabular-nums}
-#combo{color:#fff;background:var(--red);padding:2px 8px;border-radius:3px;display:inline-block;margin-top:4px}
-#right{position:absolute;right:var(--r);top:var(--t);display:flex;gap:8px;align-items:flex-start;pointer-events:auto}
-#map{display:block;width:110px;height:110px;border-radius:4px;background:rgb(38 38 27/.86);pointer-events:none}
+[data-state=play] #hud{visibility:visible}
+#status{position:absolute;left:var(--l);top:var(--t);width:248px;padding:7px 11px 8px;display:grid;grid-template-columns:auto 1fr auto;gap:5px 9px;align-items:center;line-height:1.25}
+.bar{position:relative;height:12px;background:#4b4936;border-radius:2px;overflow:hidden}
+.bar i,.bar s{position:absolute;inset:0;transform-origin:0 50%;background:var(--pa)}
+.bar s{background:var(--red);transition:transform .45s .3s}
+.low i{background:var(--red)}
+.low+span{color:#ff8a6e}
+#lives,#bpct{min-width:40px;text-align:right;font-variant-numeric:tabular-nums;display:flex;justify-content:flex-end;gap:3px}
+#lives svg{width:19px;height:19px}
+#fly{grid-column:1/4;display:none;justify-content:space-between;font-variant-numeric:tabular-nums}
+#home{position:absolute;left:var(--l);top:calc(var(--t) + 66px);padding:3px 11px 4px;background:var(--pa);color:var(--dk);border-radius:4px;font-size:16px}
+#mid{position:absolute;left:50%;top:var(--t);transform:translateX(-50%);width:min(600px,100% - 32px);display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+#tally{position:relative;padding:3px 16px 7px;line-height:1.14;min-width:150px}
+#score{font-size:34px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+#goals p{display:flex;justify-content:center;gap:9px;white-space:nowrap}
+#goals b{font-weight:700;font-variant-numeric:tabular-nums}
+#goals .done{color:var(--mid)}
+#goals svg{width:15px;height:15px;align-self:center}
+#combo{position:absolute;left:100%;top:0;margin-left:6px;background:var(--red);color:var(--ink);font-weight:700;padding:4px 10px 6px;border-radius:4px;overflow:hidden;white-space:nowrap;line-height:1.2}
+#combo i{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--ink);transform-origin:0 50%}
+#boss{width:min(100%,360px);padding:3px 11px 8px;line-height:1.3}
+#boss .bar{height:12px;margin-top:2px;display:block}
+#boss .bar i{background:var(--red)}#boss .bar s{background:var(--pa)}
+#toast{min-height:40px;font-size:32px;font-weight:700;line-height:1.05;padding:3px 14px 6px;border-radius:4px;background:rgb(38 38 27/.62);opacity:0;transition:opacity .22s}
+#toast.show{opacity:1}
+#toast.minor{font-size:20px;min-height:0;padding:3px 11px 4px}
+.top #warn{top:auto;bottom:calc(var(--b) + 16px)}.touch.top #warn{bottom:calc(var(--b) + var(--block) + 14px)}
+#warn{position:absolute;left:50%;top:178px;transform:translateX(-50%);background:var(--red);color:var(--ink);font-size:22px;font-weight:700;line-height:1.15;padding:5px 16px 7px;border-radius:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#right{position:absolute;right:var(--r);top:var(--t);display:flex;gap:8px;align-items:flex-start}
+#map{display:block;width:var(--map);height:var(--map);border-radius:50%;background:var(--plate)}
 #sys{display:grid;gap:6px}
-#sys button{width:44px;height:44px;border-radius:4px;background:rgb(38 38 27/.86);display:grid;place-items:center}
-#sys svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
-.off{color:#8c866c}
-#arms{position:absolute;right:var(--r);bottom:var(--b);display:grid;grid-template-columns:repeat(4,84px);gap:8px;pointer-events:auto}
-#arms button{position:relative;height:84px;border-radius:6px;background:rgb(38 38 27/.88);overflow:hidden;padding:0;line-height:1.1;font-size:16px;touch-action:none}
-#arms button>*{position:relative}
-#arms u{position:absolute;left:0;right:0;bottom:0;top:0;background:#5c5941;transform-origin:50% 100%;transform:scaleY(0)}
-#arms b{display:block;font-size:27px;line-height:1;font-weight:700}
-#arms small{display:block;font-size:13px;color:var(--mid);font-weight:500}
-#arms .empty b{color:var(--red)}
-#arms .on{background:var(--pa);color:var(--dk)}#arms .on small{color:var(--dk)}
-.touch #arms small{display:none}
-#heat{position:absolute;left:50%;bottom:var(--b);width:150px;margin-left:-75px;font-size:15px;text-align:center;text-shadow:0 1px 4px #222}
-#heat div{height:7px;background:rgb(38 38 27/.8)}#heat i{display:block;height:100%;background:var(--pa);transform-origin:0 50%}
-#warn{position:absolute;left:50%;top:25%;transform:translateX(-50%);background:var(--red);color:#fff;font-size:22px;font-weight:700;padding:5px 16px;border-radius:3px;white-space:nowrap}
-#toast{position:absolute;left:50%;top:17%;transform:translateX(-50%);font-size:34px;font-weight:700;line-height:1.05;text-align:center;width:90%;text-shadow:0 2px 8px #222b;opacity:0;transition:opacity .25s}
-#toast.show{opacity:1}#toast.minor{font-size:22px}
-#stick,#aimpad{position:absolute;width:120px;height:120px;margin:-60px;border-radius:50%;border:3px solid rgb(246 236 210/.55);background:rgb(38 38 27/.3)}
+#sys button{width:var(--sys);height:var(--sys);padding:calc(var(--sys)*.24);border-radius:5px;background:var(--plate);pointer-events:auto;touch-action:none}
+#sys .on{background:var(--pa);color:var(--dk)}
+.off .wave{display:none}.mute{display:none}.off .mute{display:block}
+
+/* weapons: a row of plates for the mouse. The reload is a thin bar under the words, never behind them */
+#arms{position:absolute;right:var(--r);bottom:var(--b);display:flex;gap:8px}
+#arms button{position:relative;width:78px;height:78px;flex:none;border-radius:6px;background:var(--plate);overflow:hidden;padding:6px 0 0;line-height:1;pointer-events:auto;touch-action:none;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:33px auto auto;align-content:start;align-items:center;justify-items:center}
+#arms svg{width:28px;height:28px;justify-self:end;margin-right:1px}
+#arms b{font-size:29px;font-weight:700;justify-self:start;margin-left:4px;font-variant-numeric:tabular-nums}
+#arms span,#arms kbd{grid-column:1/3;white-space:nowrap}
+#arms span{font-size:16px}
+kbd{font:inherit}
+#arms kbd{font-size:13px;font-weight:500;color:var(--mid)}
+#arms u{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--pa);transform-origin:0 50%;transform:scaleX(0)}
+#arms .empty svg,#arms .empty span{opacity:.62}
+#arms .empty b{color:#ff8a6e}
+#arms .call{background:var(--pa);color:var(--dk);box-shadow:0 0 0 3px var(--red)}#arms .call kbd{color:var(--dk)}#arms .call u{background:var(--red)}
+#arms .no{animation:no .16s}
+@keyframes no{30%{transform:translateX(-5px)}70%{transform:translateX(5px)}}
+
+/* and a block under the right thumb: the cannon in the corner, what is needed most beside it */
+.touch #arms{display:grid;gap:var(--gap);grid-template:"v r k o" var(--cell) "c f g g" var(--cell) "b a g g" var(--cell)/var(--cell) var(--cell) var(--cell) var(--cell)}
+.touch.top #arms{grid-template:"c f g g" var(--cell) "b a g g" var(--cell)/var(--cell) var(--cell) var(--cell) var(--cell)}
+.touch #arms.more{grid-template:". v r k o" var(--cell) "e c f g g" var(--cell) "d b a g g" var(--cell)/var(--cell) var(--cell) var(--cell) var(--cell) var(--cell)}
+.touch.top #arms.more{grid-template:"e c f g g" var(--cell) "d b a g g" var(--cell)/var(--cell) var(--cell) var(--cell) var(--cell) var(--cell)}
+.touch #arms button{width:auto;height:auto;border-radius:10px;padding:0;grid-template-rows:calc(var(--cell)*.5) auto;align-content:center;font-size:calc(9px + var(--cell)*.085)}
+.touch #arms svg{width:calc(var(--cell)*.4);height:calc(var(--cell)*.4)}
+.touch #arms b{font-size:calc(var(--cell)*.4)}
+.touch #arms span{font-size:inherit}
+.touch #arms kbd{display:none}
+#arms .finger svg{grid-column:1/3;justify-self:center;margin:0}
+#arms .finger.down{background:var(--pa);color:var(--dk)}
+#arms #arm-gun{background:rgb(226 62 32/.9);color:#fff;grid-template-rows:calc(var(--cell)*.95) auto}
+#arms #arm-gun svg{width:calc(var(--cell)*.86);height:calc(var(--cell)*.86)}
+#arms #arm-gun span{font-size:calc(11px + var(--cell)*.13)}
+#arms #arm-gun u{height:9px;background:#fff}
+#arms #arm-gun.jam{background:var(--plate);color:#ff8a6e}
+#arms #arm-gun.down{background:#fff;color:#c93a1d}#arms #arm-gun.down u{background:#c93a1d}#arms #arm-gun.jam.down{background:#d9cfb0}
+.touch{--sys:56px;--map:132px}
+
+/* the stick, where the thumb lands; while nobody steers a faint one shows the place */
+#stick,#aimpad{position:absolute;left:0;top:0;width:116px;height:116px;margin:-58px;border-radius:50%;border:3px solid rgb(246 236 210/.65);background:rgb(38 38 27/.34)}
 #stick i,#aimpad i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--pa)}
-.panel{position:fixed;inset:0;overflow:auto;padding:max(26px,var(--t)) var(--r) max(22px,var(--b)) var(--l);display:flex;flex-direction:column}
-#title{justify-content:space-between;background:linear-gradient(#26261bd9,#26261b22 45%,#26261b22 52%,#26261bee)}
-h1{font:400 clamp(64px,17vw,190px)/.86 "Saira Stencil One","Saira Condensed",Impact,sans-serif;margin:0;letter-spacing:-.01em}
-#title header p{font-size:clamp(20px,2.6vw,27px);max-width:25em;margin:.7em 0 0;line-height:1.25}
-footer{display:flex;flex-wrap:wrap;gap:20px 44px;align-items:flex-end;margin-top:30px}
-.go{background:var(--red);color:#fff;font-size:27px;font-weight:700;min-height:64px;padding:8px 38px;border-radius:5px}
-.go:hover{background:#ff6347}
-dl{display:grid;grid-template-columns:auto auto auto auto;gap:3px 12px;margin:0;font-size:17px}
-dt{color:var(--mid)}dd{margin:0 14px 0 0}
-.card{background:var(--dk);margin:auto;width:min(100%,760px);padding:clamp(20px,4vw,38px);border-radius:8px}
-#ups,#end,#pause{background:rgb(38 38 27/.55)}
-h2{font-size:clamp(34px,6vw,50px);line-height:1.02;margin:0 0 8px;font-weight:700}
-.card>p{margin:0 0 20px;font-size:19px}
-.picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.picks button{background:#45432f;text-align:left;padding:18px;border-radius:6px;min-height:150px;display:flex;flex-direction:column;justify-content:flex-start}
-.picks button:hover{background:var(--pa);color:var(--dk)}
-.picks b{font-size:25px;line-height:1.05;margin-bottom:8px}
-#stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 24px}
-#stats b{display:block;font-size:clamp(28px,6vw,46px);line-height:1}
-.row{display:flex;gap:12px;flex-wrap:wrap}
-.alt{background:#4b4936;font-size:21px;min-height:64px;padding:8px 26px;border-radius:5px}
-@media(max-width:760px){
-#arms{grid-template-columns:repeat(2,76px)}#arms button{height:76px}
-#heat{left:var(--l);margin:0;width:110px}.touch #heat{bottom:auto;top:calc(var(--t) + 104px)}
-#mid{top:calc(var(--t) + 152px)}#score{font-size:32px}#toast{top:32%}#warn{top:42%}.top #warn{top:calc(var(--t) + 150px)}
-#map{width:84px;height:84px}.picks{grid-template-columns:1fr}.picks button{min-height:0;padding:13px 16px}
-#missions,#planes{grid-template-columns:1fr}#stats{grid-template-columns:1fr 1fr}dl{grid-template-columns:auto 1fr;font-size:16px}
+#stick.idle{opacity:.5}
+#stick.ghost{opacity:1;border-style:dashed}
+#stick.ghost i{animation:sway 2.8s ease-in-out infinite}
+@keyframes sway{0%,45%,100%{transform:translate(0,0)}15%{transform:translate(-26px,0)}30%{transform:translate(26px,0)}60%{transform:translate(0,-26px)}80%{transform:translate(0,26px)}}
+#hint{position:absolute;left:50%;bottom:calc(var(--b) + var(--block) + 14px);transform:translateX(-50%);background:var(--pa);color:var(--dk);font-size:20px;line-height:1.2;padding:7px 16px 9px;border-radius:4px;text-align:center;max-width:calc(100% - 32px);width:max-content}
+
+/* ---------- menus ---------- */
+.panel{position:fixed;inset:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:max(18px,var(--t)) var(--r) max(18px,var(--b)) var(--l);display:flex;flex-direction:column;outline:0;background:rgb(38 38 27/.5);animation:fade .2s}
+@keyframes fade{from{opacity:0}}
+h1{font:400 min(27.5vw,43vh)/.8 "Saira Stencil One","Saira Condensed",Impact,sans-serif;margin:.02em 0 0 -.02em}
+#title{justify-content:space-between;background:none;animation:none}
+#title header{color:#23231a}
+#title header p{font-size:clamp(21px,2.4vw,30px);max-width:21em;margin:.8em 0 0 .1em;line-height:1.18;font-weight:700}
+#choice{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(100%,720px);margin-top:20px}
+#choice button{background:var(--red);color:var(--ink);border-radius:6px;padding:14px 20px 17px;text-align:left;display:grid;grid-template-columns:auto 1fr;gap:0 18px;align-items:center}
+#choice svg{width:74px;height:74px;grid-row:1/3}
+#choice b{font-size:38px;line-height:1;align-self:end}
+#choice span{font-size:18px;line-height:1.2;align-self:start;margin-top:4px}
+.go{background:var(--red);color:var(--ink);font-size:28px;font-weight:700;line-height:1.1;min-height:66px;padding:6px 38px 9px;border-radius:5px}
+.alt{background:#4b4936;font-size:20px;min-height:56px;padding:5px 22px 8px;border-radius:5px}
+.card{background:var(--dk);margin:auto;width:min(100%,760px);padding:clamp(18px,3.4vw,34px);border-radius:8px}
+h2{font-size:clamp(32px,5.2vw,48px);line-height:1.02;font-weight:700}
+h3{font-size:20px;line-height:1.1;font-weight:700}
+.keys{display:grid;grid-template-columns:repeat(var(--kc,3),auto 1fr);gap:2px 11px;margin:0;font-size:17px;line-height:1.3}
+.keys dt{color:var(--mid)}.keys dd{margin:0 10px 0 0}
+.stars{display:inline-flex;gap:2px;color:var(--red)}
+.stars svg{width:19px;height:19px}
+.stars .no{color:#6d694e}
+
+/* missions and hangar: the chosen aircraft flies in the part that is left open */
+#menu{background:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,min(44%,520px));gap:18px;padding:0 0 0 var(--l);overflow:hidden}
+#hangar{align-self:end;padding-bottom:var(--b)}
+#about{display:inline-block;background:var(--plate);border-radius:4px;padding:4px 12px 6px;margin-bottom:8px;font-size:18px}
+#planes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.craft{background:var(--plate);border-radius:6px;padding:7px 12px 10px;text-align:left;display:grid;align-content:start;line-height:1.15}
+.craft b{font-size:22px;line-height:1.1}
+.craft em{font-style:normal;color:var(--mid);font-size:15px}
+.stat{display:grid;grid-template-columns:auto 1fr;gap:1px 8px;align-items:center;margin-top:5px;font-size:15px;color:var(--mid)}
+.stat i{height:6px;background:#57543f;border-radius:1px;overflow:hidden}
+.stat u{display:block;height:100%;background:var(--pa)}
+.craft[aria-checked=true]{background:var(--pa);color:var(--dk)}
+.craft[aria-checked=true] :is(em,.stat){color:#5b553a}
+.craft[aria-checked=true] .stat i{background:#d3c8a6}
+.craft[aria-checked=true] .stat u{background:#c93a1d}
+#list{background:rgb(38 38 27/.93);padding:max(16px,var(--t)) var(--r) max(18px,var(--b)) 18px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#15150e;border-radius:6px;padding:4px}
+#modes button{background:none;color:var(--mid);border-radius:4px;min-height:44px;font-size:20px;padding:3px 10px 5px}
+#modes button[aria-pressed=true]{background:var(--pa);color:var(--dk)}
+#missions section{margin-top:13px}
+#missions h3{color:var(--mid);margin-bottom:6px}
+#missions section>div{display:grid;gap:7px}
+.mission{background:var(--olive);border-radius:6px;text-align:left;padding:7px 13px 9px;display:grid;grid-template-columns:1fr auto auto;gap:0 14px;line-height:1.22;align-items:center}
+.mission b{font-size:22px;line-height:1.15}
+.mission small{font-size:16px;color:var(--mid);font-variant-numeric:tabular-nums}
+.mission .txt{grid-column:1/4;font-size:16px;font-weight:500}
+.mission.next{box-shadow:inset 0 0 0 2px var(--pa)}
+.mission[aria-disabled]{background:#333224;color:#aca484;cursor:default}
+.mission[aria-disabled] svg{width:20px;height:20px;grid-column:3}
+
+/* the last button before take-off sits in the middle of the screen, so a flight starts with the pointer on the crosshair */
+#brief .card,#pause .card{display:grid;grid-template-rows:1fr auto 1fr;width:min(100%,780px);min-height:min(100%,590px);justify-items:center;text-align:center}
+#brief .go,#pause .go{min-width:270px;font-size:32px;min-height:74px;margin:20px 0}
+.half{width:100%;display:flex;flex-direction:column}
+.half.up{justify-content:flex-end;align-items:center;gap:8px}
+#brText,.mission .txt,#title header p{text-wrap:pretty}
+#brText{font-size:21px;line-height:1.28;max-width:32em}
+.goals{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px;justify-items:center;font-size:21px;line-height:1.25}
+.goals li{display:flex;gap:10px;align-items:center}
+.goals svg{width:18px;height:18px;color:var(--red);flex:none}
+#brInfo{color:var(--mid);margin-bottom:14px}
+.half .keys{text-align:left}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#bBack{margin:18px auto 0}
+#paused{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:0 30px;margin-top:20px;text-align:left}
+#set{display:grid;gap:6px;align-content:start}
+.line{display:flex;align-items:center;gap:12px;min-height:46px}
+#bMute{width:46px;height:46px;padding:11px;border-radius:5px;background:#4b4936;flex:none}
+input[type=range]{flex:1;height:44px;margin:0;accent-color:var(--red);background:none;touch-action:none;cursor:pointer}
+.switch{display:flex;align-items:center;gap:12px;background:none;text-align:left;padding:0;min-height:46px;width:100%}
+.switch i{flex:none;width:46px;height:26px;border-radius:13px;background:#57543f;position:relative}
+.switch i::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--pa)}
+.switch[aria-checked=true] i{background:var(--red)}.switch[aria-checked=true] i::after{left:23px}
+
+#picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#upP{margin:6px 0 18px;font-size:19px;line-height:1.3}
+#picks button{position:relative;background:var(--olive);text-align:left;padding:16px 16px 18px;border-radius:6px;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto 1fr;gap:0 12px;align-items:center;line-height:1.2}
+#picks svg{width:46px;height:46px}
+#picks em{font-style:normal;color:var(--mid)}
+#picks b{grid-column:1/3;font-size:26px;line-height:1.05;margin:14px 0 5px}
+#picks span{grid-column:1/3;align-self:start;font-size:18px}
+#picks kbd{position:absolute;right:14px;top:12px;color:var(--mid);font-size:19px}
+.touch #picks kbd{display:none}
+#hero{display:flex;align-items:center;flex-wrap:wrap;gap:2px 18px;margin:8px 0 18px;font-size:21px;line-height:1.1}
+#hero b{font-size:clamp(54px,10vw,88px);line-height:.95;font-weight:700;font-variant-numeric:tabular-nums}
+#hero .stars svg{width:46px;height:46px}
+#hero .best{color:#ff8a6e}
+#stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 24px;padding-top:15px;border-top:2px solid var(--olive)}
+#stats b{display:block;font-size:clamp(28px,5vw,42px);line-height:1.05;font-variant-numeric:tabular-nums}
+#end .row{justify-content:flex-start}#end .row button{min-height:66px}
+@media(hover:hover){.go:hover,#choice button:hover{background:#ff6a4d}.alt:hover,#bMute:hover,#sys button:not(.on):hover,.craft:not([aria-checked=true]):hover,.mission:not([aria-disabled]):hover{background:#6a664c}#picks button:hover{background:var(--pa);color:var(--dk)}#picks button:hover :is(em,kbd){color:var(--dk)}}
+
+/* ---------- upright or narrow: the aircraft on top, everything else in one column ---------- */
+@media(max-aspect-ratio:12/10),(max-width:640px){
+#menu{display:block;overflow:auto;padding:0}
+#hangar{padding:32vh var(--r) 12px var(--l)}
+#list{min-height:60vh;padding-left:var(--l);overflow:visible}
+#missions section>div{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
 }
-@media(max-height:480px){h1{font-size:76px}#arms{grid-template-columns:repeat(4,68px)}#arms button{height:68px}#map{width:74px;height:74px}#mid{top:var(--t)}#title header p{margin-top:.3em}footer{margin-top:12px}.picks{grid-template-columns:repeat(3,minmax(0,1fr))}}
-</style></head><body>
-<div id="stage"></div><canvas id="over"></canvas>
+@media(max-width:600px){
+:root{--map:88px}.touch{--map:88px;--cell:56px;--gap:6px}
+#top{position:absolute;left:var(--l);right:var(--r);top:var(--t);display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+#status{position:static;width:calc(100% - 160px);padding:4px 10px 5px;gap:2px 8px;font-size:16px}
+#fly{display:flex}
+#home{position:static;font-size:15px;padding:2px 10px 3px}
+#mid{position:static;transform:none;width:100%;align-items:flex-start;gap:5px;text-align:left}
+#tally{display:flex;flex-wrap:wrap;align-items:center;gap:0 9px;padding:1px 10px 4px;min-width:0;max-width:calc(100% - 160px);font-size:16px}
+#score{font-size:24px}
+#goals{flex:1 0 100%}#goals p{justify-content:flex-start;gap:7px}
+#combo{position:relative;left:0;margin:0;padding:1px 7px 3px;font-size:15px}
+#boss{width:calc(100% - 160px);font-size:15px;padding:1px 10px 6px}#boss .bar{height:8px;margin-top:0}
+#toast{font-size:23px;min-height:30px;align-self:center;text-align:center;padding:2px 11px 4px}#toast.minor{font-size:17px}
+#hud #warn{top:auto;bottom:calc(var(--b) + var(--block) + 12px);font-size:20px}
+#arms{gap:6px}#arms button{width:66px;height:70px;grid-template-rows:30px auto auto}#arms svg{width:24px;height:24px}#arms b{font-size:24px}#arms span{font-size:14px}#arms kbd{font-size:12px}
+.touch #arms.more{grid-template:"v r k o" var(--cell) "d e . ." var(--cell) "c f g g" var(--cell) "b a g g" var(--cell)/var(--cell) var(--cell) var(--cell) var(--cell)}
+.touch.top #arms.more{grid-template:". . d e" var(--cell) "c f g g" var(--cell) "b a g g" var(--cell)/var(--cell) var(--cell) var(--cell) var(--cell)}
+#hint{font-size:18px;padding:6px 13px 8px;bottom:calc(var(--b) + var(--block) + 12px)}
+#choice{gap:10px}#choice button{grid-template-columns:1fr;padding:12px 14px 14px;gap:4px;align-items:start}#choice svg{width:64px;height:64px;grid-row:auto}#choice b{font-size:31px}#choice span{font-size:16px;margin:0}
+#planes{display:flex;overflow-x:auto;scroll-snap-type:x proximity;touch-action:pan-x pan-y;margin:0 calc(var(--r)*-1) 0 calc(var(--l)*-1);padding:0 var(--r) 0 var(--l);scroll-padding:0 var(--l);scrollbar-width:none}
+#planes::-webkit-scrollbar{display:none}
+.craft{flex:0 0 154px;scroll-snap-align:start}
+#modes button{min-height:52px;font-size:21px}
+.mission{padding:9px 13px 11px}.mission b{font-size:23px}.mission .txt{font-size:17px}
+.keys{--kc:1!important;grid-template-columns:auto 1fr}
+#brief .card,#pause .card{display:flex;flex-direction:column;min-height:0;align-items:stretch;text-align:left}
+#brief .half.up,#pause .half.up{align-items:flex-start}
+.goals{justify-items:start;font-size:19px}#brText{font-size:19px}
+#brief .go,#pause .go{margin:18px 0}#bBack{margin:18px 0 0}
+#pause .row>*{flex:1 1 0}
+#paused{grid-template-columns:1fr;gap:16px}
+#picks{grid-template-columns:1fr;gap:10px}
+#picks button{padding:12px 14px 14px;grid-template-columns:52px 1fr;grid-template-rows:auto auto auto}
+#picks svg{grid-row:1/4;width:44px;height:44px}#picks b{grid-column:2;margin:0 0 2px;font-size:24px}#picks span{grid-column:2;font-size:17px}
+#stats{grid-template-columns:1fr 1fr;gap:8px 12px}
+#end .go{flex:1 1 100%}#end .alt{flex:1 1 0}#end .row button{min-height:58px}
+}
+@media(max-width:350px){.touch{--cell:50px;--map:76px}#status,#boss{width:calc(100% - 146px)}#tally{max-width:calc(100% - 146px)}}
+
+/* ---------- low: a phone held sideways ---------- */
+@media(max-height:480px){
+:root{--map:84px;--sys:40px}.touch{--map:88px;--sys:56px;--cell:57px;--gap:6px}
+#status{width:196px;padding:5px 10px 6px;gap:3px 8px;font-size:16px}#home{top:calc(var(--t) + 54px);font-size:15px}
+#mid{gap:4px;width:min(340px,100% - 32px)}
+#tally{padding:1px 13px 4px;min-width:104px;font-size:16px;line-height:1.1}#score{font-size:24px}
+#boss{padding:1px 10px 6px;font-size:15px}#boss .bar{height:7px;margin-top:0}
+#toast{font-size:22px;min-height:28px;padding:2px 12px 4px}#toast.minor{font-size:16px}#hud #warn{font-size:18px;padding:3px 13px 5px;left:43%;top:auto;bottom:var(--b)}
+#right{gap:6px}.touch #sys{grid-auto-flow:column}
+#arms button{width:66px;height:64px;grid-template-rows:28px auto auto}#arms svg{width:23px;height:23px}#arms b{font-size:23px}#arms span{font-size:14px}#arms kbd{font-size:12px}
+#hint{left:43%;bottom:var(--b);font-size:18px;max-width:calc(100% - 452px)}
+h1{font-size:min(27.5vw,46vh)}
+#title header p{font-size:20px;max-width:none;margin-top:.7em}
+#choice{width:min(100%,600px);margin-top:10px}#choice button{padding:8px 14px 11px;gap:0 14px}#choice svg{width:52px;height:52px}#choice b{font-size:29px}#choice span{font-size:16px;margin:0}
+.go,.alt{min-height:52px;font-size:24px}.alt{font-size:19px}
+.panel{padding-top:max(12px,var(--t));padding-bottom:max(12px,var(--b))}
+#menu{display:grid;overflow:hidden;padding:0 0 0 var(--l);grid-template-columns:minmax(0,1fr) minmax(0,54%);gap:12px}
+#hangar{padding:0 0 max(10px,var(--b))}#about{font-size:16px;margin-bottom:6px;padding:2px 10px 4px}
+#planes{display:flex;overflow-x:auto;scroll-snap-type:x proximity;touch-action:pan-x;scrollbar-width:none;border-radius:6px}#planes::-webkit-scrollbar{display:none}
+.craft{flex:0 0 146px;scroll-snap-align:start;padding:5px 11px 8px}.craft b{font-size:20px}.stat{font-size:14px;gap:0 8px;margin-top:3px}
+#list{min-height:0;overflow:auto;padding-top:max(10px,var(--t));padding-left:14px}#missions section{margin-top:9px}#missions section>div{grid-template-columns:1fr}
+.mission b{font-size:20px}
+.card{padding:14px 20px}h2{font-size:30px}
+#brief .card,#pause .card{min-height:0}#brText{font-size:18px}.goals{font-size:18px;gap:1px;margin-top:2px}#brief .go,#pause .go{min-height:54px;font-size:25px;margin:11px 0}.half.up{gap:3px}
+#paused{margin-top:10px}.keys{font-size:16px;line-height:1.22}#brInfo{display:none}#combo{left:auto;right:100%;margin:0 4px 0 0;padding:2px 7px 4px;font-size:14px}#bBack{margin-top:10px}
+#upP{margin:2px 0 10px;font-size:17px}
+#picks button{padding:11px 12px 13px}
+#picks svg{width:32px;height:32px}#picks b{margin:7px 0 3px;font-size:22px}#picks span{font-size:16px}
+#hero{margin:2px 0 8px}#hero b{font-size:50px}#hero .stars svg{width:34px;height:34px}#stats{margin-bottom:12px;padding-top:9px}#stats b{font-size:26px}#end .row button{min-height:52px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body data-state="title">
+<div id="stage"></div><div id="feed" aria-hidden="true"></div><canvas id="over" aria-hidden="true"></canvas><div id="edge" aria-hidden="true"></div>
 <div id="hud">
- <div id="bars"><p><span>Drone</span><span id="lives"></span></p><div><i id="hull"></i></div><p><span>Trench line</span><span id="bpct"></span></p><div><i id="base"></i></div><p><span id="speed"></span><span id="alt"></span></p></div>
- <div id="mid"><div id="score">0</div><div id="wave"></div><div id="combo" hidden></div></div>
- <div id="right"><canvas id="map" width="192" height="192"></canvas><div id="sys">
-  <button id="bView" aria-label="Change view"><svg viewBox="0 0 24 24"><path d="M2 12q10-13 20 0q-10 13-20 0z"/><circle cx="12" cy="12" r="3"/></svg></button>
-  <button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
-  <button id="bSound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4zM17 9q2 3 0 6M20 6q4 6 0 12"/></svg></button></div></div>
- <div id="toast" role="status"></div><div id="warn" hidden>Missile inbound: flares or turn hard</div>
- <div id="heat"><span id="heatT">Cannon</span><div><i id="heatB"></i></div></div>
+ <div id="top">
+  <div id="status" class="plate">
+   <span>Hull</span><div class="bar" id="hullBar"><s id="hullG"></s><i id="hull"></i></div><span id="lives"></span>
+   <span>Line</span><div class="bar" id="baseBar"><s id="baseG"></s><i id="base"></i></div><span id="bpct"></span>
+   <div id="fly" class="flight"><span id="speed"></span><span id="alt"></span></div></div>
+  <div id="home" hidden>Repairing and rearming</div>
+  <div id="mid">
+   <div id="tally" class="plate"><div id="score">0</div><div id="combo" hidden><span id="comboT"></span><i id="comboB"></i></div><div id="goals"></div></div>
+   <div id="boss" class="plate" hidden><span id="bossN"></span><span class="bar"><s id="bossG"></s><i id="bossB"></i></span></div>
+   <div id="toast" role="status"></div></div></div>
+ <div id="warn" role="alert" hidden></div>
+ <div id="right"><canvas id="map" width="240" height="240" aria-hidden="true"></canvas><div id="sys">
+  <button id="bPause" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+  <button id="bView" class="mouse flight" type="button" aria-label="Change view"></button>
+  <button id="arm-ir" type="button" aria-label="Thermal camera" aria-pressed="false"></button>
+  <button id="bSound" class="mouse" type="button" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="l wave" d="M16.5 9q2 3 0 6M19.5 6q4 6 0 12"/><path class="l mute" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button></div></div>
+ <div id="stick" class="finger"><i></i></div><div id="aimpad" class="finger" hidden><i></i></div>
  <div id="arms"></div>
- <div id="stick" hidden><i></i></div><div id="aimpad" hidden><i></i></div>
+ <div id="hint" hidden></div>
 </div>
-<section class="panel" id="title"><header><h1>Kestrel</h1><p>Tanks and infantry are coming over the hills. Get in the air and stop them.</p></header>
- <footer><div class="row"><button class="go" id="bStart">Flight</button><button class="alt" id="bTop">Top down</button></div><dl id="help"></dl></footer></section>
-<section class="panel" id="menu" hidden><div class="card wide"><div id="modes" class="picks"><button data-mode="flight"><b>Flight</b><span>Fly from behind the aircraft or from the cockpit.</span></button><button data-mode="top"><b>Top down</b><span>See the battlefield from above. Move and aim separately.</span></button></div><h2>Choose a mission</h2><div id="missions" class="picks"></div><h2>Aircraft</h2><div id="planes" class="picks"></div></div></section>
-<section class="panel" id="ups" hidden><div class="card"><h2 id="upH"></h2><p id="upP"></p><div id="picks" class="picks"></div></div></section>
-<section class="panel" id="pause" hidden><div class="card"><h2>Paused</h2><p>The drone is holding its orbit.</p><div class="row"><button class="go" id="bResume">Resume</button><button class="alt" id="bQuit">End mission</button></div></div></section>
-<section class="panel" id="end" hidden><div class="card"><h2 id="endH"></h2><p id="endP"></p><div id="stats"></div><div class="row"><button class="go" id="bAgain">Fly again</button><button class="alt" id="bMenu">Missions</button></div></div></section>
+<section class="panel" id="title" aria-label="Kestrel"><header><h1>Kestrel</h1><p>Tanks and infantry are coming over the hills. Get in the air and stop them.</p></header>
+ <div id="choice"><button id="bStart" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="l" d="M3 34h10M35 34h10"/><path d="M24 11q2.600 3 3 9.500l18 5.500v3.500l-18-1.500-.8 6 5.300 3v2.500l-7.500-1.500-7.500 1.500v-2.500l5.300-3-.8-6-18 1.500v-3.500l18-5.500q.4-6.500 3-9.500z"/></svg><b>Flight</b><span>From behind the aircraft or from the cockpit</span></button>
+  <button id="bTop" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M17 19q1.900 2.200 1.900 6.200v3.200l12.100 1.500v3l-12.100.7-.7 6.800 4.800 2.300v2.100l-6-1.200-6 1.200v-2.100l4.800-2.300-.7-6.800-12.100-.7v-3l12.100-1.500v-3.200q0-4 1.900-6.200z"/><circle class="l" cx="35" cy="12" r="6.500"/><path class="l" d="M35 2v4M35 18v4M25 12h4M41 12h4"/></svg><b>Top down</b><span>Seen from above, move and aim separately</span></button></div></section>
+<section class="panel" id="menu" role="dialog" aria-label="Missions and aircraft" tabindex="-1" hidden>
+ <div id="hangar"><p id="about"></p><div id="planes" role="radiogroup" aria-label="Aircraft"></div></div>
+ <div id="list"><div id="modes" role="group" aria-label="Mode"><button type="button" data-mode="flight">Flight</button><button type="button" data-mode="top">Top down</button></div><div id="missions"></div></div></section>
+<section class="panel" id="brief" role="dialog" aria-labelledby="brName" tabindex="-1" hidden><div class="card">
+ <div class="half up"><h2 id="brName"></h2><p id="brText"></p><ul class="goals" id="brGoals"></ul></div>
+ <button class="go" id="bGo" type="button">Take off</button>
+ <div class="half"><p id="brInfo"></p><dl class="keys" id="help"></dl><button class="alt" id="bBack" type="button">Other missions</button></div></div></section>
+<section class="panel" id="ups" role="dialog" aria-labelledby="upH" tabindex="-1" hidden><div class="card"><h2 id="upH"></h2><p id="upP"></p><div id="picks"></div></div></section>
+<section class="panel" id="pause" role="dialog" aria-labelledby="paH" tabindex="-1" hidden><div class="card">
+ <div class="half up"><h2 id="paH">Paused</h2><ul class="goals" id="paGoals"></ul></div>
+ <button class="go" id="bResume" type="button">Resume</button>
+ <div class="half"><div class="row"><button class="alt" id="bRestart" type="button">Restart</button><button class="alt" id="bQuit" type="button">Missions</button></div>
+  <div id="paused"><div id="set">
+   <div class="line"><button id="bMute" type="button" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="l wave" d="M16.5 9q2 3 0 6M19.5 6q4 6 0 12"/><path class="l mute" d="M17 9.5l5 5M22 9.5l-5 5"/></svg></button><label for="vol">Volume</label><input id="vol" type="range" min="0" max="100" step="5"></div>
+   <button class="switch flight" id="bInvert" type="button" role="switch" aria-checked="false"><i></i><span>Invert: down raises the nose</span></button></div>
+   <dl class="keys" id="help2" style="--kc:1"></dl></div></div></div></section>
+<section class="panel" id="end" role="dialog" aria-labelledby="endH" tabindex="-1" hidden><div class="card"><h2 id="endH"></h2><div id="hero"></div><div id="stats"></div>
+ <div class="row"><button class="go" id="bNext" type="button">Next mission</button><button class="go" id="bAgain" type="button">Fly again</button><button class="alt" id="bMenu" type="button">Missions</button></div></div></section>
 <script src="js/three.min.js"></script>
 <script src="js/core.js"></script>
 <script src="js/audio.js"></script>
