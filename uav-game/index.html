@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Kestrel drone strike</title>
+<meta name="claude:search" content="A top-down 3D arcade shooter. You fly an armed UAV over a low-poly battlefield of straw fields and ruined houses, and stop waves of tanks, trucks and infantry from reaching your base with a cannon, guided missiles, bombs and flares. Has a thermal camera, upgrades between waves and a saved best score. Plays with mouse and keyboard or touch. Also: drone game, gunship shooter.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<style>
+@font-face{font-family:"Saira Condensed";font-weight:500;font-display:swap;src:url(fonts/saira-500.woff2) format("woff2")}
+@font-face{font-family:"Saira Condensed";font-weight:600;font-display:swap;src:url(fonts/saira-600.woff2) format("woff2")}
+@font-face{font-family:"Saira Condensed";font-weight:700;font-display:swap;src:url(fonts/saira-700.woff2) format("woff2")}
+@font-face{font-family:"Saira Stencil One";font-display:swap;src:url(fonts/saira-stencil.woff2) format("woff2")}
+:root{color-scheme:dark;--dk:#26261b;--pa:#f6ecd2;--red:#ff4a2a;--mid:#b9b08f;
+--t:max(12px,env(safe-area-inset-top,0px));--b:max(14px,env(safe-area-inset-bottom,0px));--l:max(16px,env(safe-area-inset-left,0px));--r:max(16px,env(safe-area-inset-right,0px))}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#8a7a45;color:var(--pa);font:600 17px/1.4 "Saira Condensed","Arial Narrow",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#stage,#over{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#stage canvas{display:block;touch-action:none}
+#over{pointer-events:none}
+.play #stage{cursor:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--pa);outline-offset:3px}
+[hidden]{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;visibility:hidden}
+.play #hud{visibility:visible}
+#bars{position:absolute;left:var(--l);top:var(--t);width:min(42vw,230px);background:rgb(38 38 27/.86);padding:9px 12px 11px;border-radius:4px;font-size:16px;line-height:1.2}
+#bars p{margin:0 0 3px;display:flex;justify-content:space-between}
+#bars p+div{height:8px;background:#4b4936;margin-bottom:8px}
+#bars p+div:last-child{margin:0}
+#bars i{display:block;height:100%;background:var(--pa);transform-origin:0 50%}
+#bars i.low{background:var(--red)}
+#mid{position:absolute;top:var(--t);left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 1px 5px #2229;line-height:1.05}
+#score{font-size:38px;font-weight:700;font-variant-numeric:tabular-nums}
+#combo{color:#fff;background:var(--red);padding:2px 8px;border-radius:3px;display:inline-block;margin-top:4px}
+#right{position:absolute;right:var(--r);top:var(--t);display:flex;gap:8px;align-items:flex-start;pointer-events:auto}
+#map{display:block;width:96px;height:140px;border-radius:4px;background:rgb(38 38 27/.86);pointer-events:none}
+#sys{display:grid;gap:6px}
+#sys button{width:44px;height:44px;border-radius:4px;background:rgb(38 38 27/.86);display:grid;place-items:center}
+#sys svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.off{color:#8c866c}
+#arms{position:absolute;right:var(--r);bottom:var(--b);display:grid;grid-template-columns:repeat(4,84px);gap:8px;pointer-events:auto}
+#arms button{position:relative;height:84px;border-radius:6px;background:rgb(38 38 27/.88);overflow:hidden;padding:0;line-height:1.1;font-size:16px;touch-action:none}
+#arms button>*{position:relative}
+#arms u{position:absolute;left:0;right:0;bottom:0;top:0;background:#5c5941;transform-origin:50% 100%;transform:scaleY(0)}
+#arms b{display:block;font-size:27px;line-height:1;font-weight:700}
+#arms small{display:block;font-size:13px;color:var(--mid);font-weight:500}
+#arms .empty b{color:var(--red)}
+#arms .on{background:var(--pa);color:var(--dk)}#arms .on small{color:var(--dk)}
+.touch #arms small{display:none}
+#heat{position:absolute;left:50%;bottom:var(--b);width:150px;margin-left:-75px;font-size:15px;text-align:center;text-shadow:0 1px 4px #222}
+#heat div{height:7px;background:rgb(38 38 27/.8)}#heat i{display:block;height:100%;background:var(--pa);transform-origin:0 50%}
+#warn{position:absolute;left:50%;top:25%;transform:translateX(-50%);background:var(--red);color:#fff;font-size:22px;font-weight:700;padding:5px 16px;border-radius:3px;white-space:nowrap}
+#toast{position:absolute;left:50%;top:17%;transform:translateX(-50%);font-size:34px;font-weight:700;line-height:1.05;text-align:center;width:90%;text-shadow:0 2px 8px #222b;opacity:0;transition:opacity .25s}
+#toast.show{opacity:1}#toast.minor{font-size:22px}
+#stick{position:absolute;width:120px;height:120px;margin:-60px;border-radius:50%;border:3px solid rgb(246 236 210/.55);background:rgb(38 38 27/.3)}
+#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--pa)}
+.panel{position:fixed;inset:0;overflow:auto;padding:max(26px,var(--t)) var(--r) max(22px,var(--b)) var(--l);display:flex;flex-direction:column}
+#title{justify-content:space-between;background:linear-gradient(#26261bd9,#26261b22 45%,#26261b22 52%,#26261bee)}
+h1{font:400 clamp(64px,17vw,190px)/.86 "Saira Stencil One","Saira Condensed",Impact,sans-serif;margin:0;letter-spacing:-.01em}
+#title header p{font-size:clamp(20px,2.6vw,27px);max-width:25em;margin:.7em 0 0;line-height:1.25}
+footer{display:flex;flex-wrap:wrap;gap:20px 44px;align-items:flex-end;margin-top:30px}
+.go{background:var(--red);color:#fff;font-size:27px;font-weight:700;min-height:64px;padding:8px 38px;border-radius:5px}
+.go:hover{background:#ff6347}
+dl{display:grid;grid-template-columns:auto auto auto auto;gap:3px 12px;margin:0;font-size:17px}
+dt{color:var(--mid)}dd{margin:0 14px 0 0}
+.card{background:var(--dk);margin:auto;width:min(100%,760px);padding:clamp(20px,4vw,38px);border-radius:8px}
+#ups,#end,#pause{background:rgb(38 38 27/.55)}
+h2{font-size:clamp(34px,6vw,50px);line-height:1.02;margin:0 0 8px;font-weight:700}
+.card>p{margin:0 0 20px;font-size:19px}
+#picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#picks button{background:#45432f;text-align:left;padding:18px;border-radius:6px;min-height:150px;display:flex;flex-direction:column;justify-content:flex-start}
+#picks button:hover{background:var(--pa);color:var(--dk)}
+#picks b{font-size:25px;line-height:1.05;margin-bottom:8px}
+#stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 24px}
+#stats b{display:block;font-size:clamp(28px,6vw,46px);line-height:1}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.alt{background:#4b4936;font-size:21px;min-height:64px;padding:8px 26px;border-radius:5px}
+@media(max-width:760px){
+#arms{grid-template-columns:repeat(2,76px)}#arms button{height:76px}
+#heat{left:var(--l);margin:0;width:110px}.touch #heat{bottom:auto;top:calc(var(--t) + 104px)}
+#mid{top:calc(var(--t) + 152px)}#score{font-size:32px}#toast{top:32%}#warn{top:42%}
+#map{width:76px;height:111px}#picks{grid-template-columns:1fr}#picks button{min-height:0;padding:13px 16px}
+#stats{grid-template-columns:1fr 1fr}dl{grid-template-columns:auto 1fr;font-size:16px}
+}
+@media(max-height:480px){h1{font-size:76px}#arms{grid-template-columns:repeat(4,68px)}#arms button{height:68px}#map{width:70px;height:102px}#mid{top:var(--t)}#title header p{margin-top:.3em}footer{margin-top:12px}#picks{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style></head><body>
+<div id="stage"></div><canvas id="over"></canvas>
+<div id="hud">
+ <div id="bars"><p><span>Drone</span><span id="lives"></span></p><div><i id="hull"></i></div><p><span>Base</span><span id="bpct"></span></p><div><i id="base"></i></div></div>
+ <div id="mid"><div id="score">0</div><div id="wave"></div><div id="combo" hidden></div></div>
+ <div id="right"><canvas id="map" width="192" height="280"></canvas><div id="sys">
+  <button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button id="bSound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6l-5 4zM17 9q2 3 0 6M20 6q4 6 0 12"/></svg></button></div></div>
+ <div id="toast" role="status"></div><div id="warn" hidden>Missile inbound: drop flares</div>
+ <div id="heat"><span id="heatT">Cannon</span><div><i id="heatB"></i></div></div>
+ <div id="arms"></div>
+ <div id="stick" hidden><i></i></div>
+</div>
+<section class="panel" id="title"><header><h1>Kestrel</h1><p>Armor and infantry are crossing the fields toward your base. You have three drones and the sky to yourself.</p></header>
+ <footer><button class="go" id="bStart">Launch drone</button><dl id="help"></dl><div id="bestT"></div></footer></section>
+<section class="panel" id="ups" hidden><div class="card"><h2 id="upH"></h2><p id="upP"></p><div id="picks"></div></div></section>
+<section class="panel" id="pause" hidden><div class="card"><h2>Paused</h2><p>The drone is holding its orbit.</p><div class="row"><button class="go" id="bResume">Resume</button><button class="alt" id="bQuit">End mission</button></div></div></section>
+<section class="panel" id="end" hidden><div class="card"><h2 id="endH"></h2><p id="endP"></p><div id="stats"></div><button class="go" id="bAgain">Fly again</button></div></section>
+<script src="js/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
+<script src="js/effects.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/weapons.js"></script>
+<script src="js/enemies.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body></html>
